@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Look-Back Time — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:31vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.42em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.2em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.3em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.07em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:4.6vmin}
+/* the timeline: all of cosmic history, linear, with the focused light's journey lit up */
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .seg{position:absolute;top:-3px;width:1px;height:7px;background:rgba(214,224,244,.4)}
+#tl .lab{position:absolute;top:1.15vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .span{position:absolute;top:-1px;height:3px;background:linear-gradient(to right,rgba(150,190,255,0),rgba(150,196,255,.7))}
+#tl .fm{position:absolute;top:-8px;width:1px;height:17px;background:#fff}
+#tl .you{position:absolute;top:-8px;width:1px;height:17px;background:#ffb25c}
+#tl .mkl{position:absolute;bottom:1.7vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.28em;white-space:nowrap;text-shadow:0 0 4px #000}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Look-Back Time</h1>
+  <p>Everything you see is already the past</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div id="tl" class="xtra"></div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+const YEAR_S = 3.15576e7, LS_PER_AU = 499.0048;
+
+// =====================================================================
+//  THE EXPANDING UNIVERSE. A flat Lambda-CDM model with the Planck 2018 parameters (H0 = 67.66, Omega_m = 0.3111, plus
+//  radiation). From it, every redshift z becomes a look-back time, an age of the universe then, and a distance to
+//  the object today. Integrated once, in ln(a), into tables:  time t(a) = 1/H0 * Int dx/E,  distance chi = c/H0 * Int e^-x/E dx.
+//  The event horizon is the farthest an object can be today, and still ever receive the light it sends today.
+// =====================================================================
+const H0 = 67.66, OM = .3111, OR = 9.1e-5, OL = 1 - OM - OR;
+const HUBBLE_YR = 977.792 / H0 * 1e9, HUBBLE_GLY = 299792.458 / H0 * 3.26156e-3;
+const X0 = -20, X1 = 12, DX = .004, NX = Math.round((X1 - X0) / DX) + 1;
+const tabT = new Float64Array(NX), tabG = new Float64Array(NX);
+{
+  const E = x => Math.sqrt(OM * Math.exp(-3 * x) + OR * Math.exp(-4 * x) + OL);
+  let t = 0, g = 0;
+  for (let i = 0; i < NX; i++) {
+    if (i > 0) { const xm = X0 + (i - .5) * DX, e = E(xm); t += DX / e; g += DX * Math.exp(-xm) / e; }
+    tabT[i] = t; tabG[i] = g;
+  }
+}
+const interp = (tab, x) => { const f = clamp((x - X0) / DX, 0, NX - 1.0001), i = f | 0; return tab[i] + (tab[i + 1] - tab[i]) * (f - i); };
+const T_NOW = interp(tabT, 0), G_NOW = interp(tabG, 0);
+const AGE_NOW = T_NOW * HUBBLE_YR;                                             // about 13.79 billion years
+const ageAtZ = z => interp(tabT, -Math.log(1 + z)) * HUBBLE_YR;               // years after the Big Bang
+const lookbackYr = z => AGE_NOW - ageAtZ(z);
+const chiNowGly = z => HUBBLE_GLY * (G_NOW - interp(tabG, -Math.log(1 + z)));
+const CHI_EH = HUBBLE_GLY * (tabG[NX - 1] - G_NOW);                            // about 16.6 billion light-years
+function arrivalYr(chi) {                                                      // when light sent today from comoving distance chi (Gly) arrives
+  if (chi >= CHI_EH * .999) return Infinity;
+  const target = G_NOW + chi / HUBBLE_GLY; let lo = 0, hi = X1;
+  for (let i = 0; i < 44; i++) { const m = (lo + hi) / 2; if (interp(tabG, m) < target) lo = m; else hi = m; }
+  return (interp(tabT, (lo + hi) / 2) - T_NOW) * HUBBLE_YR;
+}
+
+// =====================================================================
+//  THE CATALOGUE. Name, kind, right ascension (hours), and either a distance in light-years (nearby: the look-back time
+//  is the distance) or a redshift z (far: look-back time and distance follow from the model). s is the picture's size,
+//  c a colour, g the glyph. Distances: Hipparcos and Gaia parallaxes; Cepheid and tip-of-the-red-giant-branch distances
+//  for the near galaxies; spectroscopic redshifts for the rest. The Sun, Moon and Voyager 1 are computed live.
+// =====================================================================
+const OBJ = [
+  { n: 'Moon',        k: 'MOON',        live: 'moon', g: 'moon',   s: .6,  c: '#cfd3dc', pri: 1, note: 'The Moon you see is already 1.3 seconds old.' },
+  { n: 'Sun',         k: 'STAR',        live: 'sun',  g: 'sun',    s: 1,   c: '#ffd9a0', pri: 1, note: 'Every sunrise you have ever seen was already eight minutes old.' },
+  { n: 'Voyager 1',   k: 'SPACECRAFT',  live: 'voy',  g: 'probe',  s: .8,  c: '#e9f2ff', pri: 1, note: 'Our most distant messenger. It reached one light-day from Earth in November 2026.' },
+  { n: 'Proxima',     k: 'STAR',  ra: 14.495, ly: 4.246,    g: 'star', s: .6,  c: '#ff9a72', pri: 6, note: 'The nearest star. Its closest planet’s year lasts only 11 days.' },
+  { n: 'Barnard’s',   k: 'STAR',  ra: 17.963, ly: 5.96,     g: 'star', s: .5,  c: '#ff8f6a', pri: 3, note: 'The fastest-moving star across our sky: about ten arcseconds a year.' },
+  { n: 'Sirius',      k: 'STAR',  ra: 6.752,  ly: 8.6,      g: 'star', s: 1.25, c: '#d6e8ff', pri: 8, note: 'The brightest star in the night sky, with a dead white dwarf for a companion.' },
+  { n: 'Vega',        k: 'STAR',  ra: 18.616, ly: 25.0,     g: 'star', s: 1.05, c: '#cfe2ff', pri: 6, note: 'The first star other than the Sun to be photographed, in 1850.' },
+  { n: 'Fomalhaut',   k: 'STAR',  ra: 22.961, ly: 25.1,     g: 'star', s: .85, c: '#dfeaff', pri: 3, note: 'A young star ringed by a wide disk of dust and ice.' },
+  { n: 'Arcturus',    k: 'STAR',  ra: 14.261, ly: 36.7,     g: 'star', s: 1.1, c: '#ffc58a', pri: 6, note: 'In 1933 its light, thought to have left in 1893, switched on the Chicago World’s Fair.' },
+  { n: 'TRAPPIST-1',  k: 'STAR',  ra: 23.106, ly: 40.7,     g: 'star', s: .5,  c: '#ff8f6a', pri: 3, note: 'Seven Earth-sized worlds, all packed inside the orbit of Mercury.' },
+  { n: 'Polaris',     k: 'STAR',  ra: 2.530,  ly: 433,      g: 'star', s: .9,  c: '#fff2d6', pri: 4, note: 'The pole star: a pulsing Cepheid that has been steady in our sky for centuries.' },
+  { n: 'Pleiades',    k: 'CLUSTER', ra: 3.790, ly: 444,     g: 'cluster', s: 1.1, c: '#a9cfff', pri: 7, note: 'A hundred stars, born together about a hundred million years ago.' },
+  { n: 'Betelgeuse',  k: 'STAR',  ra: 5.919,  ly: 548,      g: 'star', s: 1.2, c: '#ff9a62', pri: 7, note: 'A red supergiant. It could explode tomorrow, or in a hundred thousand years.' },
+  { n: 'Rigel',       k: 'STAR',  ra: 5.242,  ly: 863,      g: 'star', s: 1.25, c: '#b9d6ff', pri: 6, note: 'A blue supergiant shining like more than a hundred thousand Suns.' },
+  { n: 'Orion Nebula', k: 'NEBULA', ra: 5.588, ly: 1344,    g: 'neb', s: 1.3, c: '#ff8fb0', pri: 6, note: 'A stellar nursery. The stars forming there are being born as you read this, 1,344 years ago.' },
+  { n: 'Deneb',       k: 'STAR',  ra: 20.690, ly: 2616,     g: 'star', s: 1.15, c: '#e4efff', pri: 5, note: 'One of the most luminous stars the naked eye can see.' },
+  { n: 'Crab Nebula', k: 'NEBULA', ra: 5.575, ly: 6500,     g: 'neb', s: 1.0, c: '#8fb4ff', pri: 6, note: 'Its supernova was seen in 1054. The star itself died around 5,400 BC.' },
+  { n: 'Eta Carinae', k: 'STAR',  ra: 10.752, ly: 7500,     g: 'star', s: 1.2, c: '#ffe0b0', pri: 5, note: 'Its great eruption we watched in the 1840s happened around 5,700 BC.' },
+  { n: 'Omega Centauri', k: 'CLUSTER', ra: 13.446, ly: 17090, g: 'cluster', s: 1.2, c: '#ffe2b4', pri: 4, note: 'The largest globular cluster of the Milky Way: ten million stars.' },
+  { n: 'Galactic Centre', k: 'MILKY WAY', ra: 17.761, ly: 26700, g: 'neb', s: 1.2, c: '#ffb878', pri: 7, note: 'Sagittarius A*: four million Suns packed into a point.' },
+  { n: 'Magellanic Cloud', k: 'GALAXY', ra: 5.392, ly: 163000, g: 'irr', s: 1.5, c: '#cfe0ff', pri: 6, note: 'A satellite galaxy, home of SN 1987A, whose light reached us in 1987.' },
+  { n: 'Andromeda',   k: 'GALAXY', ra: 0.712, ly: 2537000, g: 'spiral', s: 2.0, c: '#dfe8ff', pri: 9, note: 'The farthest thing visible to the naked eye. This light left before our species existed.' },
+  { n: 'Triangulum',  k: 'GALAXY', ra: 1.564, ly: 2730000, g: 'spiral', s: 1.3, c: '#d6e6ff', pri: 4, note: 'The third largest galaxy of our Local Group.' },
+  { n: 'Centaurus A', k: 'GALAXY', ra: 13.425, ly: 12900000, g: 'ell', s: 1.3, c: '#ffe2c0', pri: 5, note: 'A galaxy that swallowed another one, with a jet from its black hole.' },
+  { n: 'M81',         k: 'GALAXY', ra: 9.926, ly: 11800000, g: 'spiral', s: 1.3, c: '#dfe6ff', pri: 4, note: 'Bode’s Galaxy: a grand-design spiral.' },
+  { n: 'Whirlpool',   k: 'GALAXY', ra: 13.498, ly: 31000000, g: 'spiral', s: 1.4, c: '#d6e4ff', pri: 6, note: 'The first galaxy in which spiral arms were recognised, in 1845.' },
+  { n: 'M87',         k: 'GALAXY', ra: 12.514, ly: 53500000, g: 'ell', s: 1.5, c: '#ffe6c6', pri: 7, note: 'Its black hole was the first ever imaged, in 2019, with light 53 million years old.' },
+  { n: 'Coma Cluster', k: 'CLUSTER', ra: 12.997, z: .0231, g: 'gcluster', s: 1.5, c: '#ffe0b8', pri: 6, note: 'More than a thousand galaxies. Here Zwicky found the first sign of dark matter, in 1933.' },
+  { n: '3C 273',      k: 'QUASAR', ra: 12.485, z: .158,  g: 'quasar', s: 1.2, c: '#cfe0ff', pri: 6, note: 'The first quasar identified, in 1963: a black hole shining like a trillion Suns.' },
+  { n: 'SMACS 0723',  k: 'CLUSTER', ra: 7.383, z: .39, g: 'gcluster', s: 1.4, c: '#ffd8a8', pri: 5, note: 'The view of the first deep field of the James Webb Space Telescope, in 2022.' },
+  { n: 'Cosmic Horseshoe', k: 'LENSED', ra: 11.809, z: 2.38, g: 'ring', s: 1.2, c: '#ffbf86', pri: 4, note: 'A far galaxy bent into a nearly perfect ring by a nearer one.' },
+  { n: 'SDSS J1030',  k: 'QUASAR', ra: 10.50, z: 6.28,   g: 'quasar', s: 1.0, c: '#ff9a68', pri: 4, note: 'A black hole of a billion Suns, already grown when the universe was under a billion years old.' },
+  { n: 'J1342+0928',  k: 'QUASAR', ra: 13.70, z: 7.54,   g: 'quasar', s: 1.0, c: '#ff8a5e', pri: 4, note: 'A quasar from about 690 million years after the Big Bang.' },
+  { n: 'GN-z11',      k: 'GALAXY', ra: 12.60, z: 10.6,   g: 'hz', s: 1.1, c: '#ff8a5a', pri: 8, note: 'Seen by Hubble in 2016 and confirmed by Webb: 430 million years after the Big Bang.' },
+  { n: 'JADES-GS-z14-0', k: 'GALAXY', ra: 3.539, z: 14.18, g: 'hz', s: 1.1, c: '#ff7a52', pri: 8, note: 'Webb, 2024: a galaxy that shone just 290 million years after the Big Bang.' },
+  { n: 'MoM-z14',     k: 'GALAXY', ra: 10.007, z: 14.44, g: 'hz', s: 1.0, c: '#ff7050', pri: 7, note: 'Webb, 2025: among the most distant galaxies known, about 280 million years after the Big Bang.' },
+  { n: 'Big Bang Afterglow', k: 'RELIC', z: 1089, g: 'cmb', s: 1, c: '#ff9a60', pri: 0, note: 'The oldest light there is, from about 370,000 years after the Big Bang. Beyond it, the universe was opaque.' },
+];
+
+// ---- derived quantities ----
+const fmtInt = n => Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function fmtYrs(T) {
+  if (T < 10) return T.toFixed(2) + ' YR';
+  if (T < 100) return T.toFixed(1) + ' YR';
+  if (T < 1e6) return fmtInt(T) + ' YR';
+  if (T < 1e9) { const v = T / 1e6; return v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) + ' MYR'; }
+  return (T / 1e9).toFixed(2) + ' GYR';
+}
+function fmtDur(T) {
+  const s = T * YEAR_S;
+  if (s < 60) return s.toFixed(2) + ' S';
+  if (s < 3600) return Math.floor(s / 60) + ' MIN ' + String(Math.floor(s % 60)).padStart(2, '0') + ' S';
+  if (s < 172800) return Math.floor(s / 3600) + ' H ' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + ' MIN';
+  if (T < 2) return Math.round(s / 86400) + ' DAYS';
+  return fmtYrs(T);
+}
+function fmtLy(ly) {
+  if (ly < 100) return ly.toFixed(2) + ' LY';
+  if (ly < 1e6) return fmtInt(ly) + ' LY';
+  return (ly / 1e6).toFixed(ly < 1e7 ? 2 : 1) + ' MLY';
+}
+function rngf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const hex2rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+
+// ---- the Sun, the Moon and Voyager 1, live (low-precision formulas, good to a degree or so) ----
+const VOY_T0 = Date.UTC(2026, 10, 15) / 1000, VOY_AU0 = 173.14, VOY_AU_YR = 3.565;   // one light-day (173.14 AU), mid-November 2026; 16.9 km/s
+function raFromLon(lam) { const eps = 23.439 * D2R; return ((Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) / D2R / 15) + 24) % 24; }
+function liveState(o, t) {
+  const d = t / 86400 + 2440587.5 - 2451545.0;
+  if (o.live === 'sun') {
+    const L = 280.460 + .9856474 * d, g = (357.528 + .9856003 * d) * D2R, lam = (L + 1.915 * Math.sin(g) + .020 * Math.sin(2 * g)) * D2R;
+    const au = 1.00014 - .01671 * Math.cos(g) - .00014 * Math.cos(2 * g);
+    o.ra = raFromLon(lam); o.T = au * LS_PER_AU / YEAR_S; o.distStr = au.toFixed(3) + ' AU';
+  } else if (o.live === 'moon') {
+    const L = 218.316 + 13.176396 * d, M = (134.963 + 13.064993 * d) * D2R, lam = (L + 6.289 * Math.sin(M)) * D2R;
+    const km = 385001 - 20905 * Math.cos(M);
+    o.ra = raFromLon(lam); o.T = km / 299792.458 / YEAR_S; o.distStr = fmtInt(km) + ' KM';
+  } else {
+    const au = VOY_AU0 + VOY_AU_YR * (t - VOY_T0) / YEAR_S;
+    o.ra = 17.2; o.T = au * LS_PER_AU / YEAR_S; o.distStr = au.toFixed(1) + ' AU';
+  }
+  o.arr = o.T; o.age = AGE_NOW - o.T;
+}
+OBJ.forEach((o, i) => {
+  o.i = i; const r = rngf(hash(o.n)); o.rot = r() * Math.PI; o.sq = .42 + r() * .5; o.ph = r(); o.seed = hash(o.n);
+  o.rgb = hex2rgb(o.c);
+  if (o.live) return;
+  if (o.z !== undefined) { o.T = lookbackYr(o.z); o.chi = chiNowGly(o.z); o.arr = arrivalYr(o.chi); o.age = ageAtZ(o.z); o.distStr = o.chi < 1 ? fmtLy(o.chi * 1e9) : o.chi.toFixed(1) + ' GLY'; o.zr = o.z; }
+  else { o.T = o.ly; o.chi = o.ly / 1e9; o.arr = o.ly; o.age = AGE_NOW - o.T; o.distStr = fmtLy(o.ly); o.zr = 0; }
+});
+const CMB = OBJ[OBJ.length - 1], T_CMB = CMB.T;
+// the tour, in order of how far back each looks
+const t_init = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : Date.now() / 1000;
+OBJ.filter(o => o.live).forEach(o => liveState(o, t_init));
+const ORDER = OBJ.slice().sort((a, b) => a.T - b.T);
+
+// ---- the radial scale: logarithmic in look-back time, with the solar neighbourhood gently compressed ----
+const KP = [[-8.5, 0], [-7.5, .02], [-2.56, .10], [0, .17], [3, .40], [6, .62], [9, .86], [Math.log10(T_CMB), 1]];
+function fracOf(T) {
+  const L = Math.log10(Math.max(T, 1e-12));
+  for (let i = 1; i < KP.length; i++) if (L <= KP[i][0]) { const [a, fa] = KP[i - 1], [b, fb] = KP[i]; return mix(fa, fb, (L - a) / (b - a)); }
+  return 1;
+}
+const RA0 = 20.65;                                                 // the right ascension at 12 o'clock (chosen so the column of ring labels at 6 o'clock falls in a sparse part of the sky)
+const angOfRA = ra => (((ra - RA0) % 24 + 24) % 24) * 15 * D2R;
+
+// the eras of the Earth, for "what was the Earth like when this light left"
+const ERAS = [[11.7e3, 'THE HOLOCENE'], [2.58e6, 'THE ICE AGES'], [5.33e6, 'THE PLIOCENE'], [23.03e6, 'THE MIOCENE'], [33.9e6, 'THE OLIGOCENE'], [56e6, 'THE EOCENE'],
+  [66e6, 'THE PALEOCENE'], [145e6, 'THE CRETACEOUS'], [201e6, 'THE JURASSIC'], [252e6, 'THE TRIASSIC'], [299e6, 'THE PERMIAN'], [359e6, 'THE CARBONIFEROUS'],
+  [419e6, 'THE DEVONIAN'], [444e6, 'THE SILURIAN'], [485e6, 'THE ORDOVICIAN'], [539e6, 'THE CAMBRIAN'], [635e6, 'THE EDIACARAN'], [4.567e9, 'THE PRECAMBRIAN']];
+function eraOf(T) {
+  if (T < 1) return 'THIS YEAR';
+  if (T < 100) return 'WITHIN A LIFETIME';
+  if (T < 5000) return 'RECORDED HISTORY';
+  for (const [lim, nm] of ERAS) if (T < lim) return nm;
+  return 'BEFORE THE EARTH';
+}
+// =====================================================================
+//  TIME
+// =====================================================================
+const nowS = () => Date.now() / 1000;
+const tk = { t0: nowS(), w0: performance.now() / 1000, rate: 1, frozen: qs.has('t') ? t_init : null };
+const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
+const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
+
+// =====================================================================
+//  GEOMETRY. The middle is here and now. A bearing is the right ascension of the object on the sky. The distance from
+//  the middle is how far back in time its light left (logarithmic), so the outer ring is the afterglow of the Big Bang.
+// =====================================================================
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 1, CX = 0, CY = 0, R = 0, RMAX = 0, RR = 0, VP = 0, SP = 0, statik = null, labelLayer = null, sprites = null, blockRects = [];
+const px = (r, a) => [CX + r * Math.sin(a), CY - r * Math.cos(a)];
+
+function makeSprites() {
+  const g = document.createElement('canvas'); g.width = g.height = 128; const gx = g.getContext('2d');
+  let gr = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,255,255,.55)'); gr.addColorStop(.35, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+  const s = document.createElement('canvas'); s.width = s.height = 256; const sx = s.getContext('2d');
+  const spike = (ang, len, w, a) => {
+    sx.save(); sx.translate(128, 128); sx.rotate(ang);
+    const lg = sx.createLinearGradient(0, 0, len, 0); lg.addColorStop(0, `rgba(255,255,255,${a})`); lg.addColorStop(.25, `rgba(255,255,255,${a * .35})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    sx.fillStyle = lg; sx.beginPath(); sx.moveTo(0, -w); sx.lineTo(len, 0); sx.lineTo(0, w); sx.closePath(); sx.fill(); sx.restore();
+  };
+  for (let k = 0; k < 6; k++) spike(-Math.PI / 2 + k * Math.PI / 3, 126, 1.5, .95);
+  spike(0, 52, 1.1, .5); spike(Math.PI, 52, 1.1, .5);
+  gr = sx.createRadialGradient(128, 128, 0, 128, 128, 26);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  sx.fillStyle = gr; sx.fillRect(0, 0, 256, 256);
+  return { glow: g, star: s };
+}
+const tintCache = new Map();
+function tinted(name, hex) {
+  const key = name + hex; let c = tintCache.get(key);
+  if (!c) {
+    const src = sprites[name]; c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const x = c.getContext('2d');
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = hex; x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(src, 0, 0); tintCache.set(key, c);
+  }
+  return c;
+}
+const rgbHex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+
+// ---- the static layer: the deep field, rings of time, the dial, the Big Bang's afterglow ----
+const RINGS = [[1, '1 YEAR AGO'], [10, 'YR'], [100, 'YR'], [1e3, '1,000 YR · VIKING AGE'], [1e4, '10,000 YR · FIRST FARMS'], [1e5, '100,000 YR · NEANDERTHALS'],
+  [1e6, '1 MYR · HOMO ERECTUS'], [1e7, '10 MYR · GREAT APES'], [1e8, '100 MYR · DINOSAURS'], [1e9, '1 GYR · SINGLE CELLS']];
+function buildStatic() {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d');
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = x.createRadialGradient(CX, CY, 0, CX, CY, Math.hypot(W, H) * .55);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(.5, '#050810'); g.addColorStop(1, '#010206');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const rnd = rngf(11);
+  for (let i = 0; i < 24; i++) {                                    // faint haze
+    const px0 = rnd() * W, py0 = rnd() * H, rr = (.12 + rnd() * .22) * H, h = rnd() < .5 ? '110,140,220' : '200,150,110';
+    const gg = x.createRadialGradient(px0, py0, 0, px0, py0, rr); gg.addColorStop(0, `rgba(${h},${.02 + rnd() * .018})`); gg.addColorStop(1, `rgba(${h},0)`);
+    x.fillStyle = gg; x.fillRect(px0 - rr, py0 - rr, rr * 2, rr * 2);
+  }
+  for (let i = 0; i < 700; i++) {                                   // dust of foreground stars across the page
+    const sx0 = rnd() * W, sy0 = rnd() * H, m = Math.pow(rnd(), 3.2);
+    x.globalAlpha = (.18 + .6 * m) * .8; x.fillStyle = ['#bcd8ff', '#ffffff', '#ffd9a8'][(rnd() * 3) | 0];
+    x.beginPath(); x.arc(sx0, sy0, (.3 + m) * U, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  // the deep field: countless galaxies inside the ring, redder the farther back (the unnamed ones of the catalogue)
+  for (let i = 0; i < 1900; i++) {
+    const a = rnd() * TAU, f = .05 + .95 * Math.sqrt(rnd()), [gx0, gy0] = px(RMAX * f * .985, a);
+    const warm = clamp((f - .25) / .75), col = [mix(205, 255, warm), mix(222, mix(190, 118, smooth(.6, 1, f)), warm), mix(255, mix(170, 82, smooth(.6, 1, f)), warm)];
+    const sz = (.5 + Math.pow(rnd(), 3) * 2.2) * U, sq = .35 + rnd() * .65;
+    x.save(); x.translate(gx0, gy0); x.rotate(rnd() * Math.PI); x.scale(1, sq);
+    x.globalAlpha = .18 + Math.pow(rnd(), 2) * .62; x.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
+    x.beginPath(); x.arc(0, 0, sz, 0, TAU); x.fill(); x.restore();
+  }
+  x.globalAlpha = 1;
+  // rings of time: each decade of look-back
+  x.font = `500 ${Math.max(8, 8.2 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${1.7 * U}px`;
+  x.textBaseline = 'alphabetic'; blockRects = [];
+  const lc = document.createElement('canvas'); lc.width = cv.width; lc.height = cv.height; const lx = lc.getContext('2d');
+  lx.setTransform(DPR, 0, 0, DPR, 0, 0); lx.font = x.font; lx.textBaseline = 'alphabetic';
+  if ('letterSpacing' in lx) lx.letterSpacing = `${1.7 * U}px`;
+  labelLayer = lc;
+  const year = new Date().getFullYear();
+  RINGS.forEach(([T]) => {
+    const r = RMAX * fracOf(T);
+    x.strokeStyle = 'rgba(190,210,245,.10)'; x.lineWidth = U; x.setLineDash([1.5 * U, 5 * U]);
+    x.beginPath(); x.arc(CX, CY, r, 0, TAU); x.stroke(); x.setLineDash([]);
+  });
+  // The labels sit on their rings in one column along one bearing. The bearing is picked, from the top or bottom
+  // sectors, so that the column covers as little as possible: no object, and none of the clock's numerals.
+  {
+    const rings = RINGS.map(([T, lab]) => { const text = lab === 'YR' ? `${T} YR · ${year - T}` : lab; return { r: RMAX * fracOf(T), text, w: lx.measureText(text).width }; });
+    const obst = [];
+    OBJ.forEach(o => { if (o.live || o.g === 'cmb') return; const [ox, oy] = px(RMAX * fracOf(o.T), angOfRA(o.ra)); obst.push([ox, oy, (15 + 10 * o.s) * U]); });
+    for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; obst.push([CX + Math.sin(a) * R * .93, CY - Math.cos(a) * R * .93, 15 * U]); }
+    const place = (g, th) => {
+      const [x0, y0] = px(g.r, th), right = Math.sin(th) >= 0, tx = x0 + (right ? 7 : -7) * U;
+      return { text: g.text, right, tx, ty: y0 - 3.5 * U, rect: [right ? tx - 2 * U : tx - g.w - 4 * U, y0 - 11.5 * U, g.w + 6 * U, 11 * U] };
+    };
+    const cost = rc => { let c = 0; for (const [ox, oy, rad] of obst) { const d = Math.hypot(ox - clamp(ox, rc[0], rc[0] + rc[2]), oy - clamp(oy, rc[1], rc[1] + rc[3])); if (d < rad) c += rad - d + 4; } return c; };
+    let bestTh = Math.PI, bestC = Infinity;
+    const hit = (p, q) => p[0] < q[0] + q[2] && p[0] + p[2] > q[0] && p[1] < q[1] + q[3] && p[1] + p[3] > q[1];
+    for (let deg = -45; deg <= 225; deg += 1) {
+      if (deg > 45 && deg < 135) continue;                    // near the vertical, so the column stays tidy and the labels never touch
+      const th = deg * D2R, pl = rings.map(g => place(g, th)); let c = Math.abs(deg - 180) * .02;
+      pl.forEach((q, i) => { c += 3 * cost(q.rect); for (let j = i + 1; j < pl.length; j++) if (hit(q.rect, pl[j].rect)) c += 400; });
+      if (c < bestC) { bestC = c; bestTh = th; }
+    }
+    if (qs.has('dev')) console.log('ring-label bearing', (bestTh / D2R).toFixed(0), 'cost', bestC.toFixed(1));
+    lx.lineJoin = 'round';
+    rings.forEach(g => {
+      const q = place(g, bestTh); lx.textAlign = q.right ? 'left' : 'right';
+      lx.strokeStyle = 'rgba(0,0,0,.8)'; lx.lineWidth = 2.6 * U; lx.strokeText(q.text, q.tx, q.ty);
+      lx.fillStyle = 'rgba(200,218,248,.55)'; lx.fillText(q.text, q.tx, q.ty);
+      blockRects.push(q.rect);
+    });
+    for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; blockRects.push([CX + Math.sin(a) * R * .93 - 10 * U, CY - Math.cos(a) * R * .93 - 10 * U, 20 * U, 20 * U]); }
+  }
+  // the afterglow of the Big Bang: the surface of last scattering, mottled by the seeds of every galaxy
+  {
+    const rc = RMAX, w = 9 * U;
+    let gg = x.createRadialGradient(CX, CY, rc - w * 3, CX, CY, rc + w * 3.4);
+    gg.addColorStop(0, 'rgba(255,110,50,0)'); gg.addColorStop(.46, 'rgba(255,120,60,.16)'); gg.addColorStop(1, 'rgba(255,90,40,0)');
+    x.fillStyle = gg; x.beginPath(); x.arc(CX, CY, rc + w * 3.4, 0, TAU); x.fill();
+    const ph = Array.from({ length: 7 }, () => [3 + Math.floor(rnd() * 70), rnd() * TAU, .4 + rnd()]);
+    const N = 1800;
+    for (let k = 0; k < N; k++) {
+      const a = k / N * TAU; let n = 0, tw = 0;
+      ph.forEach(([f, p, amp]) => { n += Math.sin(f * a + p) * amp; tw += amp; });
+      n = (n / tw) * .5 + .5;
+      const hot = n > .5, rj = (rnd() - .5) * w * .5;
+      x.strokeStyle = hot ? `rgba(255,${190 + 50 * n | 0},${130 + 70 * n | 0},${.14 + .36 * n})` : `rgba(235,80,50,${.1 + .2 * (1 - n)})`;
+      x.lineWidth = TAU * rc / N * 1.5; x.beginPath();
+      const [x0, y0] = px(rc - w * .5 + rj, a), [x1, y1] = px(rc + w * .5 + rj, a); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+    }
+    x.strokeStyle = 'rgba(255,215,170,.3)'; x.lineWidth = U; x.beginPath(); x.arc(CX, CY, rc, 0, TAU); x.stroke();
+  }
+  // right ascension ticks
+  for (let h = 0; h < 24; h++) {
+    const a = angOfRA(h), major = h % 3 === 0, r0 = R * 1.022, r1 = r0 + (major ? 9 : 4) * U;
+    const [x0, y0] = px(r0, a), [x1, y1] = px(r1, a);
+    x.strokeStyle = major ? 'rgba(200,220,255,.34)' : 'rgba(200,220,255,.16)'; x.lineWidth = U * (major ? 1.1 : .8);
+    x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+    if (major) { const [tx, ty] = px(r1 + 11 * U, a); x.fillStyle = 'rgba(200,220,255,.4)'; x.font = `500 ${Math.max(7, 7.4 * U)}px -apple-system, "SF Pro Text", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(h + 'h', tx, ty); }
+  }
+  // the clock dial
+  for (let i = 0; i < 60; i++) {
+    const a = i * TAU / 60, major = i % 5 === 0, len = major ? .026 : .011, s = Math.sin(a), cc = -Math.cos(a);
+    x.strokeStyle = major ? 'rgba(244,238,226,.85)' : 'rgba(244,238,226,.3)'; x.lineWidth = (major ? 1.5 : .8) * U;
+    x.beginPath(); x.moveTo(CX + s * R, CY + cc * R); x.lineTo(CX + s * R * (1 - len), CY + cc * R * (1 - len)); x.stroke();
+  }
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  x.fillStyle = 'rgba(244,238,226,.58)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `200 ${Math.max(12, 1.9 * Math.min(W, H) / 100)}px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif`;
+  for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; x.fillText(i, CX + Math.sin(a) * R * .93, CY - Math.cos(a) * R * .93); }
+  x.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${2.4 * U}px`;
+  x.fillStyle = 'rgba(255,196,130,.66)'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillText('THE BIG BANG’S AFTERGLOW · 13.79 BILLION YEARS BACK', CX, Math.max(14 * U, CY - R * 1.022 - 40 * U));   // above the rim and its bearing labels
+  x.textAlign = 'right'; x.fillStyle = 'rgba(200,220,255,.46)';
+  x.fillText('BEARING: RIGHT ASCENSION  ◂', CX - R * 1.022 - 40 * U, CY + 3 * U);
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  statik = c;
+}
+
+// =====================================================================
+//  THE GLYPHS
+// =====================================================================
+function glow(hex, x, y, sz, a) { ctx.globalAlpha = clamp(a); ctx.drawImage(tinted('glow', hex), x - sz, y - sz, sz * 2, sz * 2); }
+function star(hex, x, y, sz, a) { ctx.globalAlpha = clamp(a); ctx.drawImage(tinted('star', hex), x - sz, y - sz, sz * 2, sz * 2); }
+function zTint(o) {
+  if (!o.zr || o.g === 'cmb') return o.c;
+  const k = smooth(.02, 9, o.zr); return rgbHex(mix(o.rgb[0], 255, .3 * k), mix(o.rgb[1], 120, k * .6), mix(o.rgb[2], 80, k * .6));
+}
+function drawGlyph(o, x, y, foc, t) {
+  const c = zTint(o), s = o.s * (foc ? 1.18 : 1), tw = 1 + .06 * Math.sin(t * 1.7 + o.ph * 40);
+  switch (o.g) {
+    case 'star': glow(c, x, y, (10 + 20 * s) * U, .7); star(c, x, y, (18 + 44 * s) * U * tw, .85 + (foc ? .15 : 0)); break;
+    case 'sun': glow('#ffb04a', x, y, 15 * U, .9); glow('#fff0d0', x, y, 6 * U, 1); break;
+    case 'moon': glow('#c8ccd6', x, y, 4.5 * U, .85); break;
+    case 'probe': star('#e9f2ff', x, y, 11 * U, .85); break;
+    case 'cluster': {
+      const r = rngf(o.seed); glow(c, x, y, 16 * U * s, .45);
+      for (let k = 0; k < 9; k++) { const a = r() * TAU, d = Math.sqrt(r()) * 11 * U * s; star(c, x + Math.cos(a) * d, y + Math.sin(a) * d, (4 + 9 * r()) * U, .65); }
+      break; }
+    case 'neb': glow(c, x, y, 24 * U * s, .62); glow('#ffffff', x, y, 7 * U * s, .75); star(c, x, y, 20 * U * s, .5); break;
+    case 'irr': glow(c, x, y, 28 * U * s, .38); glow('#f2f6ff', x, y, 9 * U * s, .55); { const r = rngf(o.seed); for (let k = 0; k < 6; k++) glow(c, x + (r() - .5) * 30 * U * s, y + (r() - .5) * 14 * U * s, 7 * U * s, .4); } break;
+    case 'spiral': case 'ell': {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(o.rot); ctx.scale(1, o.sq);
+      glow(c, 0, 0, 26 * U * s, o.g === 'ell' ? .6 : .42);
+      if (o.g === 'spiral') { ctx.globalAlpha = .38; ctx.strokeStyle = c; ctx.lineWidth = 1.1 * U; ctx.beginPath(); ctx.arc(0, 0, 13 * U * s, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = .24; ctx.beginPath(); ctx.arc(0, 0, 21 * U * s, .4, TAU - .4); ctx.stroke(); }
+      glow('#fff6e6', 0, 0, 8 * U * s, .85); ctx.restore(); break; }
+    case 'gcluster': {
+      const r = rngf(o.seed); glow(c, x, y, 20 * U * s, .3);
+      for (let k = 0; k < 8; k++) { const a = r() * TAU, d = Math.sqrt(r()) * 14 * U * s; ctx.save(); ctx.translate(x + Math.cos(a) * d, y + Math.sin(a) * d * .8); ctx.rotate(r() * 3); ctx.scale(1, .5 + r() * .4); glow(c, 0, 0, (4 + 4 * r()) * U * s, .8); ctx.restore(); }
+      break; }
+    case 'quasar': glow(c, x, y, 13 * U * s, .7); star(c, x, y, (20 + 26 * s) * U * tw, .95); break;
+    case 'ring': glow(c, x, y, 16 * U * s, .38); ctx.globalAlpha = .75; ctx.strokeStyle = c; ctx.lineWidth = 1.6 * U; ctx.beginPath(); ctx.arc(x, y, 7 * U * s, .5, TAU - .5); ctx.stroke(); glow('#ffe2c0', x, y, 3 * U, .8); break;
+    case 'hz': glow(c, x, y, 10 * U * s, .75); star(c, x, y, (13 + 22 * s) * U * tw, .9); break;
+  }
+  ctx.globalAlpha = 1;
+}
+
+// =====================================================================
+//  OVERLAY HELPERS (dial hands, as in the other scenes)
+// =====================================================================
+function polygon(pts, color, shadow) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = color; if (shadow) { ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = shadow * DPR; }
+  ctx.fill(); ctx.shadowBlur = 0;
+}
+function hand(cx, cy, ang, len, wBase, wTip, tail, color) {
+  const dx = Math.sin(ang), dy = -Math.cos(ang), nx = -dy, ny = dx;
+  polygon([[cx - tail * dx + wBase * nx, cy - tail * dy + wBase * ny], [cx + len * dx + wTip * nx, cy + len * dy + wTip * ny],
+           [cx + len * dx - wTip * nx, cy + len * dy - wTip * ny], [cx - tail * dx - wBase * nx, cy - tail * dy - wBase * ny]], color, 5 * U);
+}
+function drawHands(d) {
+  const se = d.getSeconds() + d.getMilliseconds() / 1000, mf = d.getMinutes() + se / 60, hf = (d.getHours() % 12) + mf / 60;
+  hand(CX, CY, hf * TAU / 12, R * .60, 2.7 * U, .8 * U, R * .05, '#f3ede2');
+  hand(CX, CY, mf * TAU / 60, R * .90, 1.9 * U, .55 * U, R * .06, '#f3ede2');
+  const sf = se % 1, tick = 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  hand(CX, CY, ((Math.floor(se) - 1) * 6 + tick) * Math.PI / 180, R * .97, 1.0 * U, .8 * U, R * .09, '#ffa24a');
+  ctx.strokeStyle = 'rgba(243,237,226,.9)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(CX, CY, 4.2 * U, 0, TAU); ctx.stroke();
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+let lastSec = -1;
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+let focus = ORDER.indexOf(OBJ.find(o => o.n === 'Sirius')), autoCycle = !qs.has('nocycle'), focusT = performance.now(), hudT = 0, hudKey = '', hudHold = 0;
+const FOCUS_MS = 9000;
+const tl = $('tl');
+// the timeline: linear, from the Big Bang (left) to today (right)
+const xOfT = T => 100 * (1 - T / AGE_NOW);
+[[0, 'BIG BANG'], [ageAtZ(2) / AGE_NOW * 100, 'COSMIC NOON'], [xOfT(4.57e9), 'SUN AND EARTH FORM'], [100, 'TODAY']].forEach(([pct, lab]) => {
+  const s = document.createElement('div'); s.className = 'seg'; s.style.left = pct + '%'; tl.appendChild(s);
+  const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; l.style.left = pct + '%'; tl.appendChild(l);
+});
+const spanEl = document.createElement('div'); spanEl.className = 'span'; tl.appendChild(spanEl);
+const youMk = document.createElement('div'); youMk.className = 'you'; youMk.style.left = '100%'; tl.appendChild(youMk);
+const fmEl = document.createElement('div'); fmEl.className = 'fm'; tl.appendChild(fmEl);
+const fmLbl = document.createElement('div'); fmLbl.className = 'mkl'; fmLbl.style.color = '#e6f0ff'; tl.appendChild(fmLbl);
+
+function setFocus(i, instant) {
+  focus = (i + ORDER.length) % ORDER.length; focusT = performance.now();
+  if (instant) { renderData(simT(), true); return; }
+  dataEl.style.opacity = 0; hudHold = performance.now() + 360;
+  setTimeout(() => { renderData(simT(), true); dataEl.style.opacity = 1; }, 360);
+}
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function fmtShare(v) {
+  if (v >= .001) return v.toFixed(v < 1 ? 4 : v < 10 ? 2 : v < 99.9 ? 1 : 3) + ' %';
+  const e = Math.floor(Math.log10(v));
+  return (v / Math.pow(10, e)).toFixed(1) + '×10' + '⁻' + String(-e).replace(/\d/g, c => SUP[c]) + ' %';
+}
+function renderData(t, force) {
+  const o = ORDER[focus];
+  const key = o.i + '|' + Math.floor(t) + '|' + (force ? 1 : 0);
+  if (!force && (performance.now() < hudHold || key === hudKey && performance.now() - hudT < 120)) return;
+  hudT = performance.now(); hudKey = key;
+  if (o.live) liveState(o, t);
+  const share = o.T / AGE_NOW * 100;
+  const rows = [
+    ['LOOK-BACK TIME', fmtDur(o.T)],
+    ['EARTH THEN', eraOf(o.T)],
+    ['UNIVERSE THEN', o.age < 1e5 ? fmtInt(o.age) + ' YR OLD' : fmtYrs(o.age) + ' OLD'],
+    ['REDSHIFT z', o.z !== undefined ? o.z.toFixed(o.z < 1 ? 3 : o.z < 100 ? 2 : 0) : '—'],
+    ['DISTANCE NOW', o.g === 'cmb' ? o.distStr : o.distStr],
+    ['TODAY’S LIGHT', o.arr === Infinity ? 'NEVER ARRIVES' : 'ARRIVES IN ' + fmtDur(o.arr)],
+    ['SHARE OF ALL TIME', fmtShare(share)],
+  ];
+  dataEl.innerHTML = `<div class="head"><span>${o.k} · <b>${o.n.toUpperCase()}</b></span><span>${focus + 1}/${ORDER.length}</span></div>` +
+    rows.map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v">${r[1]}</span></div>`).join('') +
+    `<div class="note">${o.note}</div>`;
+  const xp = clamp(xOfT(o.T), 0, 100);
+  fmEl.style.left = xp + '%'; spanEl.style.left = xp + '%'; spanEl.style.width = (100 - xp) + '%';
+  fmLbl.style.left = clamp(xp, 6, 94) + '%'; fmLbl.textContent = o.n.toUpperCase();
+}
+
+// =====================================================================
+//  LOOP
+// =====================================================================
+let last = 0, fpsAvg = 30, devOn = qs.has('dev'), toastT = 0;
+function toast(m) { const e = $('toast'); e.textContent = m; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { e.style.opacity = 0; }, 2200); }
+const overlap = (a, b) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / 30 - 2) return;
+  const dt = ts - last; last = ts; if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
+  const t = simT(), d = new Date();
+  if (autoCycle && !tk.frozen && performance.now() - focusT > FOCUS_MS) setFocus(focus + 1);
+  const fo = ORDER[focus];
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(statik, 0, 0, W, H);
+  ctx.drawImage(labelLayer, 0, 0, W, H);                 // the distance labels lie under everything that can be clicked
+  OBJ.forEach(o => { if (o.live) liveState(o, t); });
+
+  // ---- positions ----
+  const P = [];
+  OBJ.forEach(o => {
+    if (o.g === 'cmb') return;
+    const a = angOfRA(o.ra), r = RMAX * fracOf(o.T), [x, y] = px(r, a);
+    P.push({ o, a, r, x, y, foc: o === fo });
+  });
+
+  // ---- the afterglow shimmers ----
+  {
+    const foc = fo === CMB, pul = .5 + .5 * Math.sin(t * .9);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255,150,90,${(foc ? .3 : .07) + .05 * pul})`; ctx.lineWidth = (foc ? 11 : 7) * U;
+    ctx.beginPath(); ctx.arc(CX, CY, RMAX, 0, TAU); ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---- the rays of light, and photons flowing in along them: constant speed on the page, not in time ----
+  ctx.lineCap = 'round';
+  P.forEach(p => {
+    const { o, a, r, x, y, foc } = p, len = r - RR;
+    if (len < 6 * U) return;
+    const [x1, y1] = px(RR, a), rgb = o.rgb;
+    ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${foc ? .34 : .075})`; ctx.lineWidth = (foc ? 1.1 : .8) * U;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x1, y1); ctx.stroke();
+    const base = (t * VP + o.ph * SP) % SP, red = smooth(.02, 8, o.zr);
+    for (let s = base; s < len; s += SP) {
+      const f = s / len, fade = smooth(0, 16 * U, s) * (1 - Math.pow(f, 4));
+      const [dx, dy] = px(r - s, a);
+      const k = red * f, cr = mix(rgb[0], 255, k * .4), cg = mix(rgb[1], 70, k), cb = mix(rgb[2], 40, k);
+      ctx.fillStyle = `rgba(${cr | 0},${cg | 0},${cb | 0},${(foc ? .95 : .62) * fade * (1 - .5 * k)})`;
+      ctx.beginPath(); ctx.arc(dx, dy, (foc ? 2.3 : 1.6) * U, 0, TAU); ctx.fill();
+    }
+  });
+  ctx.lineCap = 'butt';
+
+  // ---- the receiver: here and now. Each photon lights an arc of the ring as it arrives. ----
+  ctx.strokeStyle = 'rgba(255,200,140,.2)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(CX, CY, RR, 0, TAU); ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  P.forEach(p => {
+    const { o, a, r, foc } = p, len = r - RR;
+    if (len < 6 * U) return;
+    const base = (t * VP + o.ph * SP) % SP, tau = (((base - (len % SP)) % SP + SP) % SP) / VP, I = Math.exp(-tau / .5);
+    if (I < .04) return;
+    const aa = a - Math.PI / 2, half = (foc ? 8 : 5) * D2R, rgb = o.rgb;
+    ctx.strokeStyle = `rgba(${mix(rgb[0], 255, .5) | 0},${mix(rgb[1], 220, .4) | 0},${mix(rgb[2], 190, .3) | 0},${clamp(I * .95)})`;
+    ctx.lineWidth = (1.8 + 2 * I) * U; ctx.beginPath(); ctx.arc(CX, CY, RR, aa - half, aa + half); ctx.stroke();
+  });
+  ctx.lineCap = 'butt'; ctx.globalCompositeOperation = 'lighter';
+
+  // ---- the objects ----
+  P.forEach(p => drawGlyph(p.o, p.x, p.y, p.foc, t));
+  // the photon of the focused object, big and bright, on its way here
+  if (fo !== CMB) {
+    const p = P.find(q => q.foc);
+    if (p) {
+      const u = clamp((performance.now() - focusT) / FOCUS_MS), e = u * u * (3 - 2 * u), rad = mix(p.r, RR, e), [bx, by] = px(rad, p.a);
+      glow('#ffffff', bx, by, 9 * U, .9); glow('#cfe6ff', bx, by, 20 * U, .35);
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+
+  // ---- focus mark ----
+  if (fo !== CMB) {
+    const p = P.find(q => q.foc);
+    if (p) { ctx.strokeStyle = 'rgba(224,238,255,.55)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(p.x, p.y, (15 + 6 * p.o.s) * U, 0, TAU); ctx.stroke(); }
+  }
+
+  // ---- labels: the most important first, skipping any that would collide ----
+  ctx.font = `500 ${Math.max(8, 8.8 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${1.5 * U}px`;
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const placed = blockRects.slice();
+  P.slice().sort((a, b) => (b.foc ? 1000 : b.o.pri) - (a.foc ? 1000 : a.o.pri)).forEach(p => {
+    if (p.o.pri <= 1 && !p.foc) return;
+    const name = p.o.n.toUpperCase(), w = ctx.measureText(name).width, off = (12 + 6 * p.o.s) * U, h = 11 * U;
+    const right = [p.x + off, p.y - h / 2, w + 4 * U, h], left = [p.x - off - w - 4 * U, p.y - h / 2, w + 4 * U, h];
+    let spot = null;
+    for (const cand of Math.sin(p.a) >= 0 ? [right, left] : [left, right]) { if (!placed.some(r => overlap(cand, r))) { spot = cand; break; } }
+    if (!spot && p.foc) spot = Math.sin(p.a) >= 0 ? right : left;
+    if (!spot) return;
+    placed.push(spot);
+    ctx.textAlign = 'left'; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 3 * U; ctx.strokeText(name, spot[0], p.y + .5 * U);
+    ctx.fillStyle = p.foc ? 'rgba(238,246,255,.97)' : 'rgba(205,224,252,.7)'; ctx.fillText(name, spot[0], p.y + .5 * U);
+  });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  // ---- you: here and now, and the clock's hands ----
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .55; ctx.drawImage(tinted('glow', '#ffc27a'), CX - 14 * U, CY - 14 * U, 28 * U, 28 * U); ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  drawHands(d);
+
+  updateClock(d); renderData(t, false);
+  if (devOn) devEl.innerHTML = `t ${t.toFixed(3)} s · ×${tk.rate}${tk.frozen !== null ? ' · PAUSED' : ''}<br>${fpsAvg.toFixed(0)} fps · ${cv.width}×${cv.height} · age ${(AGE_NOW / 1e9).toFixed(3)} Gyr · horizon ${CHI_EH.toFixed(2)} Gly<br>space pause · [ ] speed · ← → object · f auto-cycle · d hide`;
+}
+
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); U = clamp(H / 1080, .6, 2.6);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  CX = W / 2; CY = H / 2; R = Math.min(.44 * H, .47 * W / 2); RMAX = R; RR = .05 * R; VP = .085 * R; SP = 62 * U;
+  sprites = sprites || makeSprites();
+  buildStatic();
+}
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else tk.frozen = simT(); toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 64, 4096); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : '×' + (tk.rate < 1 ? '1/' + Math.round(1 / tk.rate) : tk.rate)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); setFocus(focus + 1, true); autoCycle = false; toast(ORDER[focus].n.toUpperCase()); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); setFocus(focus - 1, true); autoCycle = false; toast(ORDER[focus].n.toUpperCase()); }
+  else if (k === 'f' || k === 'F') { autoCycle = !autoCycle; focusT = performance.now(); toast(autoCycle ? 'AUTO-CYCLE ON' : 'AUTO-CYCLE OFF'); }
+  else if (k === 'r' || k === 'R') { tk.rate = 1; tk.frozen = null; setSim(nowS()); toast('REAL TIME'); }
+});
+cv.addEventListener('click', e => {                                // click an object (or the afterglow ring) to look at it
+  let best = null, bd = 40 * U;
+  OBJ.forEach(o => { if (o.g === 'cmb') return; const a = angOfRA(o.ra), [x, y] = px(RMAX * fracOf(o.T), a), dd = Math.hypot(e.clientX - x, e.clientY - y); if (dd < bd) { bd = dd; best = o; } });
+  if (!best && Math.abs(Math.hypot(e.clientX - CX, e.clientY - CY) - RMAX) < 16 * U) best = CMB;
+  if (best) { setFocus(ORDER.indexOf(best), true); autoCycle = false; }
+});
+if (devOn) devEl.style.display = 'block';
+if (qs.has('focus')) {
+  const q = qs.get('focus').toLowerCase().replace(/\W/g, ''), byName = /^\d+$/.test(q) ? -1 : ORDER.findIndex(o => o.n.toLowerCase().replace(/\W/g, '').startsWith(q));
+  focus = byName >= 0 ? byName : clamp(+qs.get('focus') | 0, 0, ORDER.length - 1);
+}
+addEventListener('resize', resize);
+resize(); renderData(simT(), true);
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

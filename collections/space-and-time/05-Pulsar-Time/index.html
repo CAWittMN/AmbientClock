@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Pulsar Time — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:30vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#dbody{transition:opacity .5s ease}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.42em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.2em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.3em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.07em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .bin{padding:.7vmin 0 .2vmin;border-top:1px solid var(--hair);font:400 max(8px,.82vmin)/1.55 ui-monospace,Menlo,monospace;letter-spacing:.16em;color:var(--dim);word-break:break-all}
+#data .bin i{font-style:normal;color:var(--faint);letter-spacing:.3em;font-family:-apple-system,"SF Pro Text",sans-serif;font-size:max(8px,.74vmin);display:block;margin-bottom:.3vmin;word-break:normal}
+/* the rhythm bar: every pulsar on a log axis of period, ticking when its pulse arrives */
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .seg{position:absolute;top:-3px;width:1px;height:7px;background:rgba(214,224,244,.4)}
+#tl .lab{position:absolute;top:1.15vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .pm{position:absolute;bottom:0;width:1px;height:14px;background:#bfe0ff;opacity:.2;transform-origin:50% 100%}
+#tl .you{position:absolute;top:-8px;width:1px;height:17px;background:#ffb25c}
+#tl .mkl{position:absolute;bottom:1.7vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.28em;white-space:nowrap;text-shadow:0 0 4px #000}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Pulsar Time</h1>
+  <p>Fourteen clocks, heard from here</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"><div id="dbody"></div></div>
+<div id="tl" class="xtra"></div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+
+// =====================================================================
+//  THE FOURTEEN PULSARS OF THE VOYAGER AND PIONEER MAPS
+//  Spin frequency and its slow decline (F0, F1, F2, F3 at epoch PEPOCH, MJD) are timing solutions, and the galactic
+//  longitude l, latitude b and distance d (kpc) the best values, from the ATNF Pulsar Catalogue v2.6.1
+//  (Manchester, Hobbs, Teoh & Hobbs 2005). Distances are VLBI or timing parallaxes where measured; B1240-64 and
+//  B1727-47 use the catalogue's independent estimates, and B0525+21 and B2217+47 their dispersion-measure distances.
+// =====================================================================
+const PSR = [
+  { n: 'B0329+54', j: 'J0332+5434', f: [1.399541538720, -4.011970e-15, 5.3e-28, 0],            ep: 46473.0,   l: 144.995, b: -1.221,  d: 1.680, px: true },
+  { n: 'B0525+21', j: 'J0528+2200', f: [0.266984253314, -2.855e-15, 0, 0],                     ep: 54200,     l: 183.856, b: -6.896,  d: 1.215, px: false },
+  { n: 'B0531+21', j: 'J0534+2200', f: [29.9469230, -3.77535e-10, 1.1147e-20, -2.73e-30],      ep: 48442.5,   l: 184.557, b: -5.784,  d: 2.000, px: true, tag: 'CRAB' },
+  { n: 'B0823+26', j: 'J0826+2637', f: [1.88444396743, -6.0700e-15, 1.5e-26, 0],               ep: 46450.0,   l: 196.964, b: 31.743,  d: 0.500, px: true },
+  { n: 'B0833-45', j: 'J0835-4510', f: [11.1946499395, -1.5666e-11, 1.0280e-21, 0],            ep: 51559.319, l: 263.552, b: -2.787,  d: 0.280, px: true, tag: 'VELA' },
+  { n: 'B0950+08', j: 'J0953+0755', f: [3.951547269235, -3.5942e-15, -7.6e-27, 0],             ep: 59400,     l: 228.908, b: 43.697,  d: 0.261, px: true },
+  { n: 'B1240-64', j: 'J1243-6423', f: [2.5740964816, -2.9825e-14, 0, 0],                      ep: 59400,     l: 302.051, b: -1.532,  d: 2.000, px: false },
+  { n: 'B1451-68', j: 'J1456-6843', f: [3.796839809414, -1.4255e-15, 0, 0],                    ep: 59400,     l: 313.868, b: -8.543,  d: 0.430, px: true },
+  { n: 'B1642-03', j: 'J1645-0317', f: [2.579369213821, -1.18226e-14, 0, 0],                   ep: 59400,     l: 14.114,  b: 26.062,  d: 4.000, px: true },
+  { n: 'B1727-47', j: 'J1731-4744', f: [1.20489823105, -2.375626e-13, 5.6e-24, 0],             ep: 59400,     l: 342.565, b: -7.670,  d: 0.700, px: false },
+  { n: 'B1929+10', j: 'J1932+1059', f: [4.4146421450799, -2.25386e-14, -1.21e-24, 0],          ep: 59400,     l: 47.382,  b: -3.885,  d: 0.310, px: true },
+  { n: 'B1933+16', j: 'J1935+1616', f: [2.7874942067382, -4.66375e-14, 1.449e-26, 0],          ep: 59400,     l: 52.436,  b: -2.093,  d: 3.700, px: true },
+  { n: 'B2016+28', j: 'J2018+2839', f: [1.792264113565, -4.75747e-16, 4.86e-27, 0],            ep: 46384.0,   l: 68.099,  b: -3.983,  d: 0.980, px: true },
+  { n: 'B2217+47', j: 'J2219+4754', f: [1.857117736985, -9.536891e-15, -3.18e-27, 0],          ep: 46599.0,   l: 98.385,  b: -7.598,  d: 2.383, px: false },
+];
+const LY_PER_KPC = 3261.56, YEAR_S = 3.15576e7, H_LINE_HZ = 1420405751.768;   // the 21 cm hydrogen line: the Voyager record's unit of time
+const MJD_UNIX = 40587, D_MAX = 4.0;
+PSR.forEach((p, i) => {
+  p.i = i; p.ly = p.d * LY_PER_KPC; p.z = p.ly * Math.sin(p.b * D2R);
+  p.age = -p.f[0] / (2 * p.f[1]) / YEAR_S;                       // characteristic age
+});
+// spin frequency at unix time t (s), from the timing polynomial
+function freqAt(p, t) {
+  const dt = t - (p.ep - MJD_UNIX) * 86400;
+  return p.f[0] + p.f[1] * dt + p.f[2] * dt * dt / 2 + p.f[3] * dt * dt * dt / 6;
+}
+
+// =====================================================================
+//  TIME. Unix seconds, so every display shows the same beats. Slow motion helps to watch the fast ones.
+// =====================================================================
+const nowS = () => Date.now() / 1000;
+const tk = { t0: nowS(), w0: performance.now() / 1000, rate: 1, frozen: qs.has('t') ? (+qs.get('t') || nowS()) : null };
+const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
+const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
+
+// =====================================================================
+//  GEOMETRY. As on the Voyager record: each line runs from the Sun toward its pulsar at the pulsar's galactic longitude,
+//  its length set by distance (here compressed by a square root so the near pulsars are not lost in the middle).
+//  Seen from the north galactic pole, longitude grows counter-clockwise: the galactic centre is straight up.
+// =====================================================================
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 1, CX = 0, CY = 0, R = 0, RMAX = 0, RR = 0, V = 0, statik = null, sprites = null;
+const rOf = d => RMAX * Math.sqrt(d / D_MAX);
+const angOf = l => -l * D2R;                                      // clockwise from "up"
+const px = (r, a) => [CX + r * Math.sin(a), CY - r * Math.cos(a)];
+
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---- sprites: a soft glow and a JWST-style diffraction star (six long spikes and two short ones) ----
+function makeSprites() {
+  const g = document.createElement('canvas'); g.width = g.height = 128; const gx = g.getContext('2d');
+  let gr = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,255,255,.55)'); gr.addColorStop(.35, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+  const s = document.createElement('canvas'); s.width = s.height = 256; const sx = s.getContext('2d');
+  const spike = (ang, len, w, a) => {
+    sx.save(); sx.translate(128, 128); sx.rotate(ang);
+    const lg = sx.createLinearGradient(0, 0, len, 0); lg.addColorStop(0, `rgba(255,255,255,${a})`); lg.addColorStop(.25, `rgba(255,255,255,${a * .35})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    sx.fillStyle = lg; sx.beginPath(); sx.moveTo(0, -w); sx.lineTo(len, 0); sx.lineTo(0, w); sx.closePath(); sx.fill(); sx.restore();
+  };
+  for (let k = 0; k < 6; k++) { spike(-Math.PI / 2 + k * Math.PI / 3, 126, 1.5, .95); }
+  spike(0, 52, 1.1, .5); spike(Math.PI, 52, 1.1, .5);
+  gr = sx.createRadialGradient(128, 128, 0, 128, 128, 26);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  sx.fillStyle = gr; sx.fillRect(0, 0, 256, 256);
+  const tint = (src, rgb) => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const x = c.getContext('2d');
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = rgb; x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(src, 0, 0); return c; };
+  return { glowBlue: tint(g, '#a9d4ff'), glowGold: tint(g, '#ffc27a'), starBlue: tint(s, '#c6e2ff'), starWhite: tint(s, '#fff6ea'), starGold: tint(s, '#ffd9a8') };
+}
+
+// ---- the static layer: stars, distance rings, the dial ----
+function buildStatic() {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d');
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = x.createRadialGradient(CX, CY, 0, CX, CY, Math.hypot(W, H) * .55);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(.5, '#050810'); g.addColorStop(1, '#010206');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // faint haze of the galactic plane's dust, so the chart is not an empty page
+  const rnd = rng(7);
+  for (let i = 0; i < 26; i++) {
+    const px0 = rnd() * W, py0 = rnd() * H, rr = (.12 + rnd() * .22) * H;
+    const h = rnd() < .5 ? '110,140,220' : '200,150,110';
+    const gg = x.createRadialGradient(px0, py0, 0, px0, py0, rr); gg.addColorStop(0, `rgba(${h},${.022 + rnd() * .02})`); gg.addColorStop(1, `rgba(${h},0)`);
+    x.fillStyle = gg; x.fillRect(px0 - rr, py0 - rr, rr * 2, rr * 2);
+  }
+  // stars
+  const pal = ['#bcd8ff', '#dce9ff', '#ffffff', '#fff1da', '#ffd9a8', '#ffb98a'];
+  for (let i = 0; i < 1250; i++) {
+    const sx0 = rnd() * W, sy0 = rnd() * H, m = Math.pow(rnd(), 3.2), r = (.35 + m * 1.2) * U;
+    x.globalAlpha = .25 + .75 * m; x.fillStyle = pal[(rnd() * pal.length) | 0];
+    x.beginPath(); x.arc(sx0, sy0, r, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1; x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 9; i++) {                                    // the few bright foreground stars, with the telescope's diffraction spikes
+    const sx0 = rnd() * W, sy0 = rnd() * H, sz = (26 + rnd() * 60) * U, sp = [sprites.starBlue, sprites.starWhite, sprites.starGold][(rnd() * 3) | 0];
+    if (Math.hypot(sx0 - CX, sy0 - CY) < R * 1.02) continue;
+    x.globalAlpha = .12 + rnd() * .16; x.drawImage(sp, sx0 - sz, sy0 - sz, sz * 2, sz * 2);
+  }
+  x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  // distance rings (the same compressed scale as the lines)
+  x.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${1.8 * U}px`;
+  x.textBaseline = 'middle';
+  [[1000, '1,000'], [3000, '3,000'], [6000, '6,000'], [12000, '12,000']].forEach(([ly, lab]) => {
+    const r = rOf(ly / LY_PER_KPC);
+    x.strokeStyle = 'rgba(190,210,245,.11)'; x.lineWidth = U; x.setLineDash([1.5 * U, 5 * U]);
+    x.beginPath(); x.arc(CX, CY, r, 0, TAU); x.stroke(); x.setLineDash([]);
+    const a = 90 * D2R;
+    x.fillStyle = 'rgba(190,210,245,.42)'; x.textAlign = 'center'; x.fillText(lab + ' LY', CX + r * Math.sin(a), CY - r * Math.cos(a) - 8 * U);
+  });
+  // bearing ticks of galactic longitude, every 10 degrees
+  for (let l = 0; l < 360; l += 10) {
+    const a = angOf(l), major = l % 30 === 0, r0 = RMAX * 1.075, r1 = r0 + (major ? 9 : 4) * U;
+    const [x0, y0] = px(r0, a), [x1, y1] = px(r1, a);
+    x.strokeStyle = major ? 'rgba(200,220,255,.34)' : 'rgba(200,220,255,.16)'; x.lineWidth = U * (major ? 1.1 : .8);
+    x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+    if (major) { const [tx, ty] = px(r1 + 11 * U, a); x.fillStyle = 'rgba(200,220,255,.4)'; x.font = `500 ${Math.max(7, 7.4 * U)}px -apple-system, "SF Pro Text", sans-serif`; x.textAlign = 'center'; x.fillText(String(l), tx, ty); }
+  }
+  // the clock dial
+  x.strokeStyle = 'rgba(244,238,226,.28)'; x.lineWidth = U; x.beginPath(); x.arc(CX, CY, R, 0, TAU); x.stroke();
+  for (let i = 0; i < 60; i++) {
+    const a = i * TAU / 60, major = i % 5 === 0, len = major ? .026 : .011, s = Math.sin(a), cc = -Math.cos(a);
+    x.strokeStyle = major ? 'rgba(244,238,226,.85)' : 'rgba(244,238,226,.3)'; x.lineWidth = (major ? 1.5 : .8) * U;
+    x.beginPath(); x.moveTo(CX + s * R, CY + cc * R); x.lineTo(CX + s * R * (1 - len), CY + cc * R * (1 - len)); x.stroke();
+  }
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  x.fillStyle = 'rgba(244,238,226,.58)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `200 ${Math.max(12, 1.9 * Math.min(W, H) / 100)}px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif`;
+  for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; x.fillText(i, CX + Math.sin(a) * R * .93, CY - Math.cos(a) * R * .93); }
+  // annotations: the direction of the galactic centre and of the Sun's orbit
+  x.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${2.4 * U}px`;
+  x.fillStyle = 'rgba(255,196,130,.62)'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillText('GALACTIC CENTRE · 26,000 LY', CX, CY - R - 12 * U);
+  x.textAlign = 'right'; x.fillStyle = 'rgba(200,220,255,.46)';
+  x.fillText('SUN’S ORBIT · 230 KM/S  ◂', CX - R - 16 * U, CY + 3 * U);
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  statik = c;
+}
+
+// =====================================================================
+//  A PULSE. Brightness of a blink, from the time since the last pulse. The eye (and a 30 Hz display) cannot follow a
+//  pulse that comes faster than about five times a second, so those are shown as the steady glow the eye would see.
+// =====================================================================
+const TAU_FLASH = .11;
+function blink(P, delta) {
+  const peak = Math.exp(-delta / TAU_FLASH);
+  const mean = (TAU_FLASH / P) * (1 - Math.exp(-P / TAU_FLASH));
+  const depth = smooth(.12, .45, P);
+  return .12 + .88 * mix(mean, peak, depth);
+}
+const periodNow = (p, t) => 1 / freqAt(p, t);
+
+// =====================================================================
+//  OVERLAY HELPERS (dial hands, as in the other scenes)
+// =====================================================================
+function polygon(pts, color, shadow) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = color; if (shadow) { ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = shadow * DPR; }
+  ctx.fill(); ctx.shadowBlur = 0;
+}
+function hand(cx, cy, ang, len, wBase, wTip, tail, color) {
+  const dx = Math.sin(ang), dy = -Math.cos(ang), nx = -dy, ny = dx;
+  polygon([[cx - tail * dx + wBase * nx, cy - tail * dy + wBase * ny], [cx + len * dx + wTip * nx, cy + len * dy + wTip * ny],
+           [cx + len * dx - wTip * nx, cy + len * dy - wTip * ny], [cx - tail * dx - wBase * nx, cy - tail * dy - wBase * ny]], color, 5 * U);
+}
+function drawHands(d) {
+  const se = d.getSeconds() + d.getMilliseconds() / 1000, mf = d.getMinutes() + se / 60, hf = (d.getHours() % 12) + mf / 60;
+  hand(CX, CY, hf * TAU / 12, R * .60, 2.7 * U, .8 * U, R * .05, '#f3ede2');
+  hand(CX, CY, mf * TAU / 60, R * .90, 1.9 * U, .55 * U, R * .06, '#f3ede2');
+  const sf = se % 1, tick = 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  hand(CX, CY, ((Math.floor(se) - 1) * 6 + tick) * Math.PI / 180, R * .97, 1.0 * U, .8 * U, R * .09, '#ffa24a');
+  ctx.strokeStyle = 'rgba(243,237,226,.9)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(CX, CY, 4.2 * U, 0, TAU); ctx.stroke();
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+const dataEl = $('dbody'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+const fmtInt = n => Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+const fmtSci = v => { const e = Math.floor(Math.log10(v)); return (v / Math.pow(10, e)).toFixed(1) + '×10' + String(e).replace(/\d/g, c => SUP[c]); };
+let lastSec = -1;
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+// the focus panel: one pulsar at a time, in turn
+let focus = 0, panelFocus = 0, autoCycle = !qs.has('nocycle'), focusT = performance.now(), hudT = 0, hudKey = '', swapT = 0;
+const FOCUS_MS = 9000;
+const fw = PSR.map(() => 0);                    // how much each pulsar is "the one": eases to 1 for the focus and back to 0 for the rest
+let focX = NaN, focTxt = '';
+// A change of pulsar is a crossfade, never a cut: the highlight glides from one to the next on the chart, while the
+// panel and the bar's label fade out, swap behind the fade, and fade back in. (By hand it is the same, only quicker.)
+function setFocus(i, quick) {
+  focus = (i + PSR.length) % PSR.length; focusT = performance.now();
+  clearTimeout(swapT);
+  const out = quick ? 140 : 520, back = quick ? 240 : 900;
+  dataEl.style.transitionDuration = focLbl.style.transitionDuration = out + 'ms';
+  dataEl.style.opacity = focLbl.style.opacity = 0;
+  swapT = setTimeout(() => {
+    panelFocus = focus; renderData(simT(), true);
+    dataEl.style.transitionDuration = focLbl.style.transitionDuration = back + 'ms';
+    dataEl.style.opacity = focLbl.style.opacity = 1;
+  }, out + 40);
+}
+function renderData(t, force) {
+  const p = PSR[panelFocus], P = periodNow(p, t), f = 1 / P, d = new Date(t * 1000);
+  const mid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000;
+  const today = (t - mid) / P;
+  const flight = p.ly * YEAR_S / P;
+  const units = Math.round(P * H_LINE_HZ), bits = BigInt(units).toString(2).replace(/(.{4})(?=.)/g, '$1 ');
+  const key = p.i + '|' + Math.floor(today / 100) + '|' + (force ? 1 : 0);
+  if (!force && key === hudKey && performance.now() - hudT < 120) return;
+  hudT = performance.now(); hudKey = key;
+  const rows = [
+    ['PERIOD', P.toFixed(P < .1 ? 7 : 6) + ' s'],
+    ['SPINS PER SECOND', f.toFixed(f < 10 ? 4 : 3)],
+    ['DISTANCE', fmtInt(p.ly) + ' LY' + (p.px ? '' : ' ~')],
+    ['ABOVE THE PLANE', (p.z >= 0 ? '+' : '−') + fmtInt(Math.abs(p.z)) + ' LY'],
+    ['PULSES IN FLIGHT', fmtSci(flight)],
+    ['PULSES SINCE MIDNIGHT', fmtInt(today)],
+    ['AGE (SPIN-DOWN)', p.age >= 1e6 ? (p.age / 1e6).toFixed(p.age < 1e7 ? 2 : 1) + ' MYR' : fmtInt(p.age) + ' YR'],
+  ];
+  dataEl.innerHTML = `<div class="head"><span>PSR <b>${p.n}</b>${p.tag ? ' · ' + p.tag : ''}</span><span>${p.i + 1}/${PSR.length}</span></div>` +
+    rows.map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v">${r[1]}</span></div>`).join('') +
+    `<div class="bin"><i>PERIOD IN HYDROGEN-LINE UNITS (0.704 NS) · ${fmtInt(units)}</i>${bits}</div>`;
+}
+// the rhythm bar
+const tl = $('tl'), P_LO = .02, P_HI = 8, xOfP = P => (Math.log(P / P_LO) / Math.log(P_HI / P_LO)) * 100;
+[[.03, '30 MS'], [.1, '100 MS'], [.3, '300 MS'], [1, '1 S'], [3, '3 S']].forEach(([P, lab]) => {
+  const s = document.createElement('div'); s.className = 'seg'; s.style.left = xOfP(P) + '%'; tl.appendChild(s);
+  const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; l.style.left = xOfP(P) + '%'; tl.appendChild(l);
+});
+const youMk = document.createElement('div'); youMk.className = 'you'; youMk.style.left = xOfP(1) + '%'; tl.appendChild(youMk);
+const youLbl = document.createElement('div'); youLbl.className = 'mkl'; youLbl.style.left = xOfP(1) + '%'; youLbl.style.color = '#ffb25c'; youLbl.style.bottom = '3.7vmin'; youLbl.textContent = 'YOUR SECOND'; tl.appendChild(youLbl);
+const focLbl = document.createElement('div'); focLbl.className = 'mkl'; focLbl.style.color = '#cfe6ff'; focLbl.style.transitionProperty = 'opacity'; tl.appendChild(focLbl);
+const pm = PSR.map(p => { const e = document.createElement('div'); e.className = 'pm'; tl.appendChild(e); return e; });
+
+// =====================================================================
+//  LOOP
+// =====================================================================
+let last = 0, fpsAvg = 30, devOn = qs.has('dev'), toastT = 0;
+function toast(m) { const e = $('toast'); e.textContent = m; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { e.style.opacity = 0; }, 2200); }
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / 30 - 2) return;
+  const dt = ts - last; last = ts; if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
+  const t = simT(), d = new Date();
+  const ek = 1 - Math.exp(-Math.min(dt, 250) / 1000 / .38);        // time constant .38 s: the glide takes about a second
+  for (let i = 0; i < fw.length; i++) fw[i] += ((i === focus ? 1 : 0) - fw[i]) * ek;
+  if (autoCycle && !tk.frozen && performance.now() - focusT > FOCUS_MS) setFocus(focus + 1);
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(statik, 0, 0, W, H);
+
+  const per = PSR.map(p => periodNow(p, t));
+  // ---- the pulse trains: dots flowing in along each line at one speed (the speed of light), so their spacing is each pulsar's period ----
+  ctx.lineCap = 'round';
+  PSR.forEach((p, i) => {
+    const P = per[i], a = angOf(p.l), r = rOf(p.d), [x0, y0] = px(r, a), [x1, y1] = px(RR, a);
+    const delta = t % P, spacing = V * P, f = fw[i];
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    grad.addColorStop(0, `rgba(190,226,255,${mix(.85, 1, f)})`); grad.addColorStop(1, `rgba(190,226,255,${mix(.5, .7, f)})`);
+    ctx.strokeStyle = grad;
+    if (spacing < 3.4 * U) {                                       // too dense to resolve: a steady line
+      ctx.setLineDash([]); ctx.lineWidth = mix(1.3, 1.8, f) * U; ctx.globalAlpha = .55 + .3 * f;
+    } else {
+      ctx.setLineDash([.01, spacing]); ctx.lineDashOffset = -(V * delta); ctx.lineWidth = mix(3.2, 4.2, f) * U; ctx.globalAlpha = 1;
+    }
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    // a thin guide under the dots, so the line is always there
+    ctx.strokeStyle = `rgba(170,214,255,${mix(.15, .3, f)})`; ctx.lineWidth = U * .9; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  });
+  ctx.lineCap = 'butt';
+
+  // ---- the receiver at the Sun: each pulse lights an arc of the ring at its pulsar's bearing when it arrives ----
+  ctx.strokeStyle = 'rgba(255,200,140,.2)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(CX, CY, RR, 0, TAU); ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  PSR.forEach((p, i) => {
+    const P = per[i], travel = (rOf(p.d) - RR) / V, da = (((t - travel) % P) + P) % P, I = blink(P, da), a = angOf(p.l) - Math.PI / 2;
+    const half = mix(6.5, 9, fw[i]) * D2R;
+    ctx.strokeStyle = `rgba(255,${190 + 30 * I | 0},${120 + 90 * I | 0},${clamp(.1 + .9 * I)})`;
+    ctx.lineWidth = (2.2 + 2.2 * I) * U; ctx.beginPath(); ctx.arc(CX, CY, RR, a - half, a + half); ctx.stroke();
+  });
+  ctx.lineCap = 'butt';
+
+  // ---- the pulsars: a blink, expanding rings for the slow ones, and diffraction spikes ----
+  ctx.font = `500 ${Math.max(8, 8.8 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${1.7 * U}px`;
+  ctx.textBaseline = 'middle';
+  const labels = [];
+  PSR.forEach((p, i) => {
+    const P = per[i], a = angOf(p.l), r = rOf(p.d), [x, y] = px(r, a), delta = t % P, I = blink(P, delta), f = fw[i];
+    if (P > .4) {                                                  // an expanding ring for each pulse of the slower ones
+      for (let k = 0; k < 2; k++) {
+        const dk = delta + k * P, rad = V * dk * .5;
+        if (rad > 70 * U) break;
+        ctx.strokeStyle = `rgba(170,214,255,${.5 * Math.exp(-dk / .9) * (1 - rad / (70 * U))})`; ctx.lineWidth = U;
+        ctx.beginPath(); ctx.arc(x, y, rad + 3 * U, 0, TAU); ctx.stroke();
+      }
+    }
+    const big = (p.tag === 'CRAB' ? 1.25 : 1) * mix(1, 1.12, f);
+    const sg = (14 + 34 * I) * U * big, ss = (18 + 80 * I * I) * U * big;
+    ctx.globalAlpha = clamp(.3 + .7 * I); ctx.drawImage(sprites.glowBlue, x - sg, y - sg, sg * 2, sg * 2);
+    ctx.globalAlpha = clamp(.2 + .8 * I * I + .2 * f); ctx.drawImage(sprites.starBlue, x - ss, y - ss, ss * 2, ss * 2);
+    ctx.globalAlpha = 1;
+    labels.push([p, x, y, a, I, f]);
+  });
+  ctx.globalCompositeOperation = 'source-over';
+  labels.forEach(([p, x, y, a, I, f]) => {
+    const off = 13 * U, w = ctx.measureText(p.n).width;
+    let right = Math.sin(a) >= -.05;
+    if (Math.hypot(x + (right ? off + w : -off - w) - CX, y - CY) > R * .89) right = !right;   // keep clear of the dial's numerals
+    ctx.textAlign = right ? 'left' : 'right';
+    ctx.fillStyle = `rgba(${mix(200, 236, f) | 0},${mix(222, 246, f) | 0},${mix(252, 255, f) | 0},${mix(.55 + .3 * I, .95, f)})`;
+    ctx.fillText(p.n, x + (right ? off : -off), y + 1 * U);
+    if (f > .01) { ctx.strokeStyle = `rgba(210,232,255,${(.35 + .4 * I) * f})`; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(x, y, (12 + 7 * (1 - f)) * U, 0, TAU); ctx.stroke(); }   // the ring settles in around the new pulsar
+  });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  // ---- you: the Sun at the middle, and the clock's hands ----
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .9; ctx.drawImage(sprites.glowGold, CX - 16 * U, CY - 16 * U, 32 * U, 32 * U); ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  drawHands(d);
+
+  // ---- the rhythm bar: every pulsar ticks when its pulse arrives here ----
+  PSR.forEach((p, i) => {
+    const P = per[i], travel = (rOf(p.d) - RR) / V, da = (((t - travel) % P) + P) % P, I = blink(P, da);
+    const e = pm[i]; e.style.left = xOfP(P) + '%'; e.style.opacity = (.14 + .86 * I).toFixed(3); e.style.height = (8 + 14 * I).toFixed(1) + 'px';
+    e.style.background = `rgb(${mix(191, 255, fw[i]) | 0},${mix(224, 255, fw[i]) | 0},255)`;
+  });
+  const tx = xOfP(per[focus]); focX = isNaN(focX) ? tx : focX + (tx - focX) * ek;      // the bar's label slides along to the next pulsar
+  focLbl.style.left = focX + '%'; focLbl.style.bottom = '1.7vmin';
+  if (focTxt !== PSR[panelFocus].n) { focTxt = PSR[panelFocus].n; focLbl.textContent = focTxt; }
+
+  updateClock(d); renderData(t, false);
+  if (devOn) devEl.innerHTML = `t ${t.toFixed(3)} s · ×${tk.rate}${tk.frozen !== null ? ' · PAUSED' : ''}<br>${fpsAvg.toFixed(0)} fps · ${cv.width}×${cv.height}<br>space pause · [ ] speed · ← → pulsar · f auto-cycle · d hide`;
+}
+
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); U = clamp(H / 1080, .6, 2.6);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  CX = W / 2; CY = H / 2; R = Math.min(.44 * H, .47 * W / 2); RMAX = .807 * R; RR = .1 * R; V = .17 * R;
+  sprites = sprites || makeSprites();
+  buildStatic();
+}
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else tk.frozen = simT(); toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 64, 8); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : '×' + (tk.rate < 1 ? '1/' + Math.round(1 / tk.rate) : tk.rate)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); setFocus(focus + 1, true); autoCycle = false; toast('PSR ' + PSR[focus].n); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); setFocus(focus - 1, true); autoCycle = false; toast('PSR ' + PSR[focus].n); }
+  else if (k === 'f' || k === 'F') { autoCycle = !autoCycle; focusT = performance.now(); toast(autoCycle ? 'AUTO-CYCLE ON' : 'AUTO-CYCLE OFF'); }
+  else if (k === 'r' || k === 'R') { tk.rate = 1; tk.frozen = null; setSim(nowS()); toast('REAL TIME'); }
+});
+cv.addEventListener('click', e => {                                // click a pulsar to look at it
+  let best = -1, bd = 40 * U;
+  PSR.forEach((p, i) => { const [x, y] = px(rOf(p.d), angOf(p.l)); const dd = Math.hypot(e.clientX - x, e.clientY - y); if (dd < bd) { bd = dd; best = i; } });
+  if (best >= 0) { setFocus(best, true); autoCycle = false; }
+});
+if (devOn) devEl.style.display = 'block';
+if (qs.has('focus')) {
+  const q = qs.get('focus'), byName = PSR.findIndex(p => p.n.replace(/\W/g, '') === q.replace(/\W/g, ''));
+  focus = byName >= 0 ? byName : clamp(+q | 0, 0, PSR.length - 1);
+}
+fw[focus] = 1; panelFocus = focus;
+addEventListener('resize', resize);
+resize(); renderData(simT(), true);
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

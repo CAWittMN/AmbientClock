@@ -1,0 +1,1046 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Stellar Cycle — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:30vh;background:linear-gradient(to bottom,rgba(0,0,0,.55),transparent);opacity:var(--scrim,1)}
+body:after{bottom:0;height:34vh;background:linear-gradient(to top,rgba(0,0,0,.72),transparent);opacity:var(--scrim,1)}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+#dial,#orbits{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+/* top-left plate */
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+/* clock */
+#clock{left:4.6vw;bottom:calc(5.2vh + 4.4vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+/* data table */
+#data{right:4.6vw;bottom:calc(5.2vh + 4.4vmin);min-width:21vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums}
+#data .row{display:flex;justify-content:space-between;gap:3.2vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .row:last-child{border-bottom:1px solid var(--hair)}
+#data .k{letter-spacing:.3em;color:var(--faint)}
+#data .v{letter-spacing:.07em;color:var(--ink);text-align:right}
+#data .v.stage{letter-spacing:.24em}
+/* timeline */
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .done{position:absolute;left:0;top:0;height:1px;background:rgba(236,243,255,.55)}
+#tl .seg{position:absolute;top:-3px;width:1px;height:7px;background:rgba(214,224,244,.4)}
+#tl .lab{position:absolute;top:1.15vmin;transform:translateX(-50%);font-size:max(8px,.78vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .lab.on{color:var(--ink)}
+#tl .mk{position:absolute;top:-6px;width:1px;height:13px;background:#fff}
+#psr{left:0;top:0;opacity:0;font-size:max(9px,.85vmin);letter-spacing:.34em;color:#cfe6ff;white-space:nowrap;z-index:2}
+#psr i{position:absolute;left:-26px;top:5px;width:22px;height:1px;background:rgba(207,230,255,.7)}
+#psr span{display:block;margin-top:.5vmin;letter-spacing:.24em;color:var(--faint);font-size:.88em}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#spinbtn{position:absolute;right:4.6vw;top:calc(5.4vh + 8.6vmin);z-index:3;display:none;cursor:pointer;background:rgba(0,0,0,.35);border:1px solid var(--hair);border-radius:3px;color:var(--dim);font:500 max(10px,.95vmin)/1 ui-monospace,Menlo,monospace;letter-spacing:.12em;padding:.7vmin 1.1vmin}
+#spinbtn:hover{color:var(--ink);border-color:var(--faint)}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#nogl{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;color:var(--dim);letter-spacing:.2em;font-size:12px}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="gl"></canvas>
+<svg id="dial" aria-hidden="true"></svg>
+<svg id="orbits" aria-hidden="true"></svg>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Stellar Cycle</h1>
+  <p>A massive star, its death, and what it becomes</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div class="hud xtra" id="psr"><i></i>PULSAR<span>NEUTRON STAR</span></div>
+<div id="tl" class="xtra"></div>
+<div class="hud" id="dev"></div>
+<button id="spinbtn" type="button">GENERATION</button>
+<div id="toast" class="hud"></div>
+<div id="nogl">THIS WALLPAPER REQUIRES WEBGL 2</div>
+
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+out vec4 fragColor;
+
+uniform vec2  uRes;
+uniform float uTime;
+uniform float uSeed;
+// central star
+uniform float uStarR;
+uniform vec3  uStarCol;
+uniform float uStarLum;
+uniform float uConv;
+uniform float uConvScale;
+uniform float uSpike;
+uniform float uSpikeL;
+uniform float uEnv;
+uniform float uFlash;
+uniform float uLump;
+uniform float uWhite;
+uniform float uExpo;
+uniform float uBlown;   // 1 = star so bright it is just a point of light (no edge, no spots); 0 = a real disc
+uniform float uSpin;    // accumulated rotation angle of the star's surface
+// remnant / nebula
+uniform float uShockR;
+uniform float uShock;
+uniform float uEjecta;
+uniform float uCloud;
+uniform float uCloudA;
+uniform float uCompact;
+uniform float uSwirl;
+uniform float uFlat;
+uniform float uJet;
+uniform float uNew;     // weight of the 3D expansion model (1) vs the legacy 2D infall model (0)
+uniform float uEjR;     // radius of the ejecta shell
+uniform float uHot;     // young-ejecta blue-white tint
+uniform float uFire;    // early fireball brightness
+uniform float uFireT;   // fireball temperature 1 hot -> 0 cool
+uniform float uEchoR;   // light-echo wavefront radius
+uniform float uEchoA;   // light-echo brightness
+// pulsar
+uniform vec2  uPulsarPos;
+uniform float uPulsar;
+uniform float uPulsarPh;
+
+// ------------------------------------------------------------------ noise
+float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec2  hash22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
+float hash13(vec3 p3){ p3=fract(p3*.1031); p3+=dot(p3,p3.zyx+31.32); return fract((p3.x+p3.y)*p3.z); }
+vec3  hash33(vec3 p3){ p3=fract(p3*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yxz+33.33); return fract((p3.xxy+p3.yxx)*p3.zyx); }
+
+float vnoise(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x), f.y);
+}
+float fbm(vec2 p){
+  float s=0., a=.5; mat2 m=mat2(.8,-.6,.6,.8)*2.03;
+  for(int i=0;i<5;i++){ s+=a*vnoise(p); p=m*p; a*=.5; }
+  return s/.96875;
+}
+float vnoise3(vec3 p){
+  vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(hash13(i),hash13(i+vec3(1,0,0)),f.x), mix(hash13(i+vec3(0,1,0)),hash13(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hash13(i+vec3(0,0,1)),hash13(i+vec3(1,0,1)),f.x), mix(hash13(i+vec3(0,1,1)),hash13(i+vec3(1,1,1)),f.x),f.y), f.z);
+}
+// animated 3D cellular noise: returns (F1, F2)
+vec2 worley3(vec3 p){
+  vec3 i=floor(p), f=fract(p); float d1=8., d2=8.;
+  for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec3 g=vec3(x,y,z);
+    vec3 o=hash33(i+g);
+    o=.5+.5*sin(uTime*.18+6.2831*o);
+    vec3 r=g+o-f; float d=dot(r,r);
+    if(d<d1){ d2=d1; d1=d; } else if(d<d2){ d2=d; }
+  }
+  return vec2(sqrt(d1),sqrt(d2));
+}
+
+// ------------------------------------------------------------------ JWST-style diffraction spikes
+// Six long spikes (three lines at 60 degrees, one vertical) plus a faint horizontal pair.
+float spikes(vec2 d, float px, float L){
+  float w=px*.62, s=0.;
+  vec2 e0=vec2(0.,1.), e1=vec2(.8660254,.5), e2=vec2(.8660254,-.5);
+  float a0=abs(dot(d,e0)), p0=dot(d,vec2(-e0.y,e0.x));
+  float a1=abs(dot(d,e1)), p1=dot(d,vec2(-e1.y,e1.x));
+  float a2=abs(dot(d,e2)), p2=dot(d,vec2(-e2.y,e2.x));
+  s+=exp(-p0*p0/(w*w))/pow(1.+a0/L,2.7)*exp(-a0/(9.*L));
+  s+=exp(-p1*p1/(w*w))/pow(1.+a1/L,2.7)*exp(-a1/(9.*L));
+  s+=exp(-p2*p2/(w*w))/pow(1.+a2/L,2.7)*exp(-a2/(9.*L));
+  float ah=abs(d.x);
+  s+=.24*exp(-d.y*d.y/(w*w))/pow(1.+ah/(L*.7),2.9)*exp(-ah/(6.*L));
+  return s;
+}
+
+// ------------------------------------------------------------------ background (deep field)
+vec3 dotStars(vec2 p,float px,float cs,float dens,float amp){
+  vec2 id=floor(p/cs);
+  vec2 h=hash22(id+3.1); if(h.x>dens) return vec3(0.);
+  vec2 pos=(id+.22+.56*hash22(id+8.8))*cs; vec2 d=p-pos;
+  float m=pow(hash12(id+5.5),3.); float rr=px*(.58+.55*m);
+  float a=exp(-dot(d,d)/(rr*rr))*(.035+amp*m);
+  vec3 c=mix(vec3(1.,.80,.62),vec3(.68,.80,1.),hash12(id+2.2));
+  return c*a;
+}
+vec3 brightStars(vec2 p,float px){
+  vec3 acc=vec3(0.); float cs=.17; vec2 id=floor(p/cs);
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+    vec2 c=id+vec2(i,j);
+    vec2 h=hash22(c+7.7); if(h.x>.07) continue;
+    vec2 pos=(c+.15+.7*hash22(c+1.3))*cs; vec2 d=p-pos;
+    float m=.25+.75*pow(hash12(c+4.4),1.5);
+    float L=cs*(.03+.16*m);
+    float rr=px*(.8+1.0*m);
+    vec3 col=mix(vec3(1.,.78,.58),vec3(.70,.82,1.),hash12(c+9.));
+    acc+=col*m*(2.2*exp(-dot(d,d)/(rr*rr)) + .7*spikes(d,px,L));
+  }
+  return acc;
+}
+vec3 galaxies(vec2 p,float px){
+  float cs=.19; vec2 id=floor(p/cs);
+  vec2 h=hash22(id+41.1); if(h.x>.30) return vec3(0.);
+  vec2 pos=(id+.25+.5*hash22(id+13.7))*cs; vec2 d=p-pos;
+  float ang=hash12(id+2.9)*3.14159, ca=cos(ang), sa=sin(ang);
+  vec2 q=vec2(ca*d.x+sa*d.y, -sa*d.x+ca*d.y);
+  float ar=.28+.55*hash12(id+6.1); q.y/=ar;
+  float sz=.0022+.0055*hash12(id+8.3);
+  float r=length(q)/sz;
+  float prof=exp(-pow(r,.62)*2.1);
+  float core=exp(-r*r*14.);
+  float spiral=.75+.25*sin(atan(q.y,q.x)*2.+r*5.*(hash12(id+1.1)-.5)*4.);
+  vec3 c=mix(vec3(1.,.66,.42),vec3(.62,.76,1.),hash12(id+3.3));
+  float b=(.18+.45*hash12(id+9.9));
+  return c*(prof*spiral*.55+core*.8)*b;
+}
+vec3 background(vec2 p,float px){
+  vec3 c=vec3(.00018,.00026,.00055);
+  c+=dotStars(p,px,.060,.16,.90);
+  c+=dotStars(p+13.7,px,.031,.13,.80);
+  c+=dotStars(p+91.2,px,.017,.12,.70);
+  c+=brightStars(p,px);
+  c+=galaxies(p,px);
+  return c;
+}
+
+// ------------------------------------------------------------------ the star
+// Local star radius. A red supergiant is not a sphere: a handful of enormous convection cells
+// push its photosphere in and out, so the silhouette is lumpy and slowly changing.
+float starRadius(vec2 p){
+  float a=atan(p.y,p.x); vec2 dir=vec2(cos(a),sin(a));
+  float n =fbm(dir*1.15+vec2(uSeed*2.3,uTime*.022))*2.-1.;
+  float n2=vnoise(dir*2.7+vec2(7.1,uTime*.035))*2.-1.;
+  return uStarR*(1.+uLump*(.85*n+.35*n2));
+}
+// returns the star's own colour; `cover` is 1 where the opaque disc hides whatever is behind it
+vec3 starDisc(vec2 p,float px,float R,out float cover){
+  cover=0.;
+  float r=length(p);
+  float bl=uBlown;
+  float ew=.8*px+R*.014*smoothstep(.4,.9,uConv)*(1.-bl);
+  if(R<=0.||uStarLum<=0.||r>R*(1.+1.6*bl)+R*.014+3.*px) return vec3(0.);
+  // a blown-out star has no edge at all (smooth gaussian core, adds light instead of occluding);
+  // a cooler star is an opaque disc with a crisp limb
+  float hard=smoothstep(R+ew,R-ew,r);
+  float soft=exp(-pow(r/(R*1.15),2.)*1.5);
+  float shape=mix(hard,soft,bl);
+  cover=hard*(1.-bl);
+  vec2 q=p/R; float z=sqrt(max(1.-dot(q,q),0.));
+  float limb=1.-mix(.55,.26,smoothstep(.4,.9,uConv))*(1.-z);
+  vec3 c=uStarCol*mix(vec3(1.,.80,.62),vec3(1.),pow(z,.45));
+  // rigidly rotating surface (tilted axis): features keep their shape and ride the spin
+  vec3 nn=vec3(q,z);
+  nn=vec3(nn.x, .94*nn.y-.34*nn.z, .34*nn.y+.94*nn.z);
+  float ca=cos(uSpin), sa=sin(uSpin);
+  vec3 sp0=vec3(ca*nn.x+sa*nn.z, nn.y, -sa*nn.x+ca*nn.z);
+  vec3 sp=sp0*uConvScale+vec3(uSeed*3.7,0.,0.);
+  vec2 w=worley3(sp);
+  float cell=smoothstep(0.,.95,w.y-w.x);
+  float mott=(vnoise3(sp*.38+vec3(0.,uSeed,uTime*.008))*.65+vnoise3(sp*.9+vec3(3.,uSeed,uTime*.012))*.35)-.5;
+  float b=1.+uConv*(.55*(cell-.55)+1.5*mott);
+  // starspots: fixed features on the surface, only visible once the star has cooled and swollen
+  float vis=1.-bl;
+  float sa_=vis*vis;
+  float dark=smoothstep(.68,.80,vnoise3(sp0*2.8+vec3(4.,uSeed,0.)))*sa_;
+  vec3 tint=mix(vec3(1.),mix(vec3(.75,.84,1.),vec3(1.,.80,.68),smoothstep(.4,.9,uConv)),dark);
+  vec3 col=c*tint*limb*max(mix(1.,b,vis),0.)*(1.-mix(.34,.15,smoothstep(.4,.9,uConv))*dark)*uStarLum;
+  col*=1.+1.6*bl;                                // blown out: far brighter than the glow around it
+  return col*shape;
+}
+vec3 starGlow(vec2 p,float px,float R){
+  if(uStarLum<=0.) return vec3(0.);
+  R=max(R,px); float r=length(p);
+  float out_=mix(max(r-R,0.),r*.9,uBlown);
+  vec3 col=vec3(0.);
+  float outside=mix(smoothstep(R*.98,R*1.02+px,r),1.,uBlown);
+  // thin chromospheric rim plus a tight halo whose width is capped, so big stars do not bloom
+  float rim=exp(-out_/(.07*R+px*2.2))*mix(.30,.26,smoothstep(.04,.12,R));
+  float hw=.55*min(R,.035)+px*3.;
+  float halo=exp(-out_/hw)*.30*(1.-smoothstep(.04,.12,R));
+  col+=uStarCol*uStarLum*(rim+halo)*outside;
+  col+=uStarCol*uStarLum*uBlown*.5*exp(-r/(R*2.6+px*3.));
+  // a cooled, swollen star keeps the early star's wide bloom around its (now much larger) disc
+  col+=uStarCol*uStarLum*(1.-uBlown)*.34*exp(-max(r-R,0.)/(.11+.30*R))*outside;
+  // circumstellar dust shell shed by the supergiant
+  if(uEnv>0.){
+    float x=r/max(R,.01);
+    float dens=exp(-(x-1.)*2.3)*smoothstep(.98,1.2,x)*(1.-smoothstep(2.0,3.2,x));
+    float cl=fbm(p/max(R,.02)*1.6+vec2(uSeed*3.1,uTime*.012));
+    float e=dens*smoothstep(.52,.74,cl);
+    col+=vec3(1.,.40,.16)*e*uEnv*.24;
+  }
+  return col;
+}
+
+// ------------------------------------------------------------------ supernova remnant / nebula
+float fbm3(vec3 p){
+  float s=0., a=.5;
+  for(int i=0;i<4;i++){ s+=a*vnoise3(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; }
+  return s/.9375;
+}
+float fbm3b(vec3 p){
+  float s=0., a=.5;
+  for(int i=0;i<3;i++){ s+=a*vnoise3(p); p=p*2.03+vec3(5.2,1.3,7.7); a*=.5; }
+  return s/.875;
+}
+mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
+mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
+
+// One hemisphere of an expanding, clumpy ejecta shell, seen in projection. The pattern is painted on a
+// 3D sphere that slowly turns, so features slide, foreshorten toward the limb, and the near and far
+// sides drift against each other. That parallax is what makes it read as a volume, not a scaled image.
+vec3 shellEm(vec2 p,float R,float side,float k,mat3 M){
+  float r2=dot(p,p);
+  if(r2>=R*R) return vec3(0.);
+  float z=side*sqrt(R*R-r2);
+  vec3 P=M*(vec3(p,z)/R);
+  float mu=abs(z)/R;
+  vec3 q=P*2.6+vec3(uSeed*7.1,k*3.7,uTime*.010);
+  vec3 w=vec3(vnoise3(q),vnoise3(q+vec3(5.2,1.3,9.1)),vnoise3(q+vec3(2.7,8.4,3.3)))-.5;
+  vec3 e=P*(5.2+1.4*k)+2.1*w+vec3(k*11.,0.,uTime*.008);
+  float f1=fbm3(e);
+  float rid=pow(1.-abs(2.*f1-1.),9.);
+  float f2=fbm3b(e*2.4+17.);
+  float rid2=pow(1.-abs(2.*f2-1.),12.);
+  float knot=smoothstep(.60,.80,f1);
+  float tw=.70+.60*vnoise3(P*8.+vec3(0.,0.,uTime*.30));        // knots flicker
+  float lumps=.20+.95*smoothstep(.28,.66,vnoise3(P*2.1+vec3(3.3,uSeed*2.,uTime*.006)));
+  float fil=pow(rid*.75+rid2*.65+knot*.95,1.25)*tw*lumps;
+  float tm=smoothstep(.55,.72,vnoise3(P*2.2+vec3(9.,uSeed,0.)));
+  vec3 warm=mix(vec3(.95,.13,.09),vec3(1.,.52,.15),vnoise3(P*3.1+4.));
+  vec3 c=mix(warm,vec3(.14,.80,.70),tm*.85);
+  c=mix(c,vec3(1.,.95,.85),knot*.30);                          // hot cores
+  c=mix(c,vec3(.74,.86,1.),uHot*.65);                              // young ejecta glow blue-white
+  float limb=min(1./(mu+.30),2.2)*mix(smoothstep(0.,.38,mu),1.,step(k,.75));
+  float web=pow(f1,3.6)*.22;                                    // violet synchrotron web (Cas A)
+  return (c*fil+vec3(.40,.30,.98)*web)*limb*.50;
+}
+
+// Thin, limb-brightened, patchy forward shock. A real shock is a thin 3D shell, so its projection
+// is brightest at the edge and ends on a razor-sharp outline.
+vec3 rim3D(vec2 p,float px,float S,mat3 M){
+  float r=length(p);
+  if(r>S+px*3.) return vec3(0.);
+  float th=.022;
+  float Ro=S, Ri=S*(1.-th);
+  float lo=sqrt(max(Ro*Ro-r*r,0.));
+  float li=r<Ri?sqrt(max(Ri*Ri-r*r,0.)):0.;
+  float chord=(lo-li)/(S*.21);
+  chord*=1.-smoothstep(Ro-px*.6,Ro+px*.6,r);
+  vec3 P=M*vec3(p,lo)/S;
+  float pn=fbm3(P*2.3+vec3(uSeed*3.,0.,uTime*.012));
+  float clump=smoothstep(.28,.68,pn);
+  float fine=.55+.45*vnoise3(P*15.+vec3(0.,0.,uTime*.05));
+  float b=pow(max(chord,0.),3.4)*(.08+.92*clump)*fine*1.6;
+  return vec3(.42,.58,1.)*b+vec3(.80,.62,1.)*b*b*.30;
+}
+
+vec3 remnant(vec2 p,float px,out float tau){
+  tau=0.;
+  float S=uShockR;
+  if(S<.0006||uCloudA<=0.) return vec3(0.);
+  vec2 rp=p; rp.y/=mix(1.,.30,uFlat);
+  float xr=length(rp)/S;
+  float th=uSwirl/(.25+xr);
+  float cs=cos(th), sn=sin(th);
+  rp=mat2(cs,-sn,sn,cs)*rp;
+  vec2 n=rp/S;
+  float r=length(n);
+  vec2 dir=n/max(r,1e-4);
+  float edge=1.+.17*(fbm(dir*1.5+uSeed*7.3)-.5)*2.;
+  float x=r/edge;
+  vec3 em=vec3(0.);
+  mat3 M=rotY(uTime*.024+uSeed)*rotX(.5+uTime*.009);
+
+  // ---- legacy 2D ejecta filaments: carry the infall (which reads well), fade out of the expansion
+  float oldW=1.-uNew;
+  if(oldW>0.){
+    vec2 wq=n*3.+vec2(uSeed*11.7,uSeed*5.3);
+    vec2 warp=vec2(fbm(wq+vec2(0.,uTime*.006)),fbm(wq+vec2(5.2,1.3)))-.5;
+    vec2 wp=n*5.2+1.7*warp+uSeed*3.;
+    float f1=fbm(wp);
+    float rid=pow(1.-abs(2.*f1-1.),11.);
+    float f2=fbm(wp*2.4+17.);
+    float rid2=pow(1.-abs(2.*f2-1.),14.);
+    float knots=smoothstep(.60,.80,fbm(wp*1.6+3.1));
+    float fil=rid*.9+rid2*.8+knots*1.1*rid;
+    float shell=smoothstep(.26,.58,x)*(1.-smoothstep(.90,1.0,x));
+    float ring=exp(-pow((x-.66)/.07,2.));
+    float ejMask=shell*(.45+1.1*ring);
+    float tealM=smoothstep(.55,.72,fbm(n*2.6+9.+uSeed));
+    vec3 warm=mix(vec3(.95,.13,.09),vec3(1.,.50,.14),fbm(n*3.4+uSeed*2.));
+    vec3 fcol=mix(warm,vec3(.12,.78,.68),tealM*.9);
+    em+=fcol*fil*ejMask*uEjecta*3.4*oldW;
+  }
+
+  // ---- 3D ejecta (expansion): near/far shells at two depths
+  if(uNew>0.&&uEjR>0.){
+    float Se=uEjR*mix(1.,edge,.7);
+    float Si=Se*.70*mix(1.,2.-edge,.9);
+    vec3 e3=shellEm(p,Se*.97,1.,0.,M)+shellEm(p,Se*.97,-1.,.5,M)*.5
+           +shellEm(p,Si,1.,1.,M)*.8+shellEm(p,Si,-1.,1.5,M)*.4;
+    em+=e3*uEjecta*uNew*1.15;
+  }
+
+  // ---- forward shock
+  em+=rim3D(p,px,S*mix(1.,edge,.55),M)*uShock*1.5;
+  {
+    float d=(r-edge)*S;
+    em+=vec3(.26,.34,.95)*exp(-max(-d,0.)/(.010+.014*S))*step(d,0.)*uShock*.012*smoothstep(.6,.95,x);
+  }
+
+  // ---- early fireball: a hot, translucent, limb-darkened sphere that cools and thins into the ejecta
+  if(uFire>0.){
+    float rr=length(p)/(S*.93);
+    if(rr<1.15){
+      float disc=1.-smoothstep(.80,1.,rr);
+      float mu=sqrt(max(1.-rr*rr,0.));
+      vec3 fcl=mix(vec3(1.,.50,.22),vec3(.82,.91,1.),uFireT);
+      float tex=.75+.5*fbm(p/(S*.93)*3.2+vec2(uSeed*4.,uTime*.05));
+      em+=fcl*uFire*.5*disc*(.20+.80*pow(mu,.9))*tex;
+    }
+  }
+
+  // ---- diffuse dust and gas
+  float c1=fbm(n*2.1+uSeed*13.);
+  float c2=fbm(n*4.4-uSeed*3.7+c1*1.3);
+  float cd=smoothstep(.30,.82,mix(c1,c2,.5))*(1.-smoothstep(.80,1.12,x))*smoothstep(0.,.10,x+.05);
+  cd=pow(cd,1.25);
+  float illum=.35+1.6*exp(-x*x*3.5)*uCompact*uCompact;
+  vec3 ccol=mix(vec3(1.,.46,.24),vec3(.40,.52,1.),smoothstep(.5,.9,fbm(n*2.8+4.+uSeed))*.35);
+  ccol=mix(ccol,vec3(1.,.70,.50),exp(-x*x*8.)*uCompact);
+  em+=ccol*cd*uCloud*illum*.55;
+  tau=cd*(.7+1.6*uCompact)*1.5;
+  tau*=uCloudA;
+  return em*uCloudA;
+}
+
+// Light echo: the flash sweeps outward through static interstellar dust and lights it up in turn
+// (cf. V838 Mon, Cas A echoes). The dust does not move; the wavefront does.
+vec3 echoLight(vec2 p){
+  if(uEchoA<=0.) return vec3(0.);
+  float r=length(p);
+  vec2 q=p+vec2(uSeed*5.3,2.1);
+  vec2 wq=vec2(fbm(q*1.7+3.7),fbm(q*1.7+8.1));
+  float d1=fbm(q*4.2+3.2*wq);
+  float d2=fbm(q*2.1+wq*2.+7.7);
+  float sheet=pow(1.-abs(2.*d1-1.),5.5)*smoothstep(.36,.62,d2);
+  float dust=sheet;
+  float w=.014+.045*uEchoR;
+  float front=exp(-pow((r-uEchoR)/w,2.));
+  float lit=(1.-smoothstep(uEchoR-.16,uEchoR,r))*.035;
+  vec3 col=mix(vec3(.62,.72,1.),vec3(1.,.80,.62),smoothstep(.35,.75,d2));
+  return col*dust*(front*.9+lit)*uEchoA*smoothstep(.03,.12,r);
+}
+
+vec3 jets(vec2 p,float px){
+  if(uJet<=0.) return vec3(0.);
+  float ay=abs(p.y);
+  float w=.0016+.0055*ay;
+  float core=exp(-p.x*p.x/(w*w));
+  float fall=exp(-ay/.13)*smoothstep(0.,.025,ay);
+  float k=.25+.75*pow(vnoise(vec2(ay*34.-uTime*.9,uSeed)),2.2);
+  vec3 c=mix(vec3(1.,.32,.20),vec3(.45,.92,1.),smoothstep(.35,.75,vnoise(vec2(ay*8.-uTime*.4,3.7+uSeed))));
+  // faint wide cavity walls
+  float cav=exp(-pow(abs(p.x)-(.010+.16*pow(ay,1.15)),2.)/(.00006+.0007*ay))*exp(-ay/.11)*smoothstep(0.,.03,ay);
+  return (c*core*fall*k*1.4+vec3(.95,.50,.38)*cav*.075)*uJet;
+}
+
+vec3 pulsar(vec2 p,float px){
+  if(uPulsar<=0.) return vec3(0.);
+  vec2 d=p-uPulsarPos; float r=length(d);
+  float core=exp(-r*r/(px*px*2.4));
+  float ang=atan(d.y,d.x), beam=0.;
+  for(int k=0;k<2;k++){
+    float a0=uPulsarPh+float(k)*3.14159265;
+    float da=atan(sin(ang-a0),cos(ang-a0));
+    beam+=exp(-da*da/.0009);
+  }
+  beam*=exp(-r/.040)*smoothstep(px*1.5,px*5.,r);
+  float pwn=exp(-r/.014)*.10;
+  return vec3(.62,.86,1.)*(core*1.6+beam*.55+pwn)*uPulsar;
+}
+
+// ------------------------------------------------------------------ main
+void main(){
+  vec2 fc=gl_FragCoord.xy;
+  vec2 p=(fc-.5*uRes)/uRes.y;
+  float px=1./uRes.y;
+
+  vec3 bg=background(p,px);
+  float tau;
+  vec3 rem=remnant(p,px,tau);
+  float r=length(p);
+
+  float Rl=uStarR;
+  if(uLump>0.&&r<uStarR*2.2) Rl=starRadius(p);
+  float cover;
+  vec3 star=starDisc(p,px,Rl,cover);
+
+  // everything that lies behind the star is hidden by its opaque disc
+  vec3 behind=bg*exp(-tau)+rem+echoLight(p)+jets(p,px)+pulsar(p,px);
+  vec3 col=behind*(1.-cover)+star;
+  col+=starGlow(p,px,Rl);
+
+  if(uSpike>0.){
+    float gate=smoothstep(uStarR*.85,uStarR*1.5+px*2.,r);
+    col+=uStarCol*uSpike*spikes(p,px,uSpikeL)*gate*.9;
+  }
+  if(uFlash>0.){
+    col+=vec3(.88,.94,1.)*uFlash*(9.*exp(-r*r/(px*px*7.))+3.*exp(-r/(px*18.)));
+  }
+  // supernova: blinding white-out that decays into an over-exposed fireball
+  col+=vec3(.92,.96,1.)*uWhite*(6.*exp(-r*r*46.)+.02);
+  col*=uExpo;
+
+  // sharp filmic response (no bloom pass), vignette, dither
+  col=1.-exp(-col*1.35);
+  col=pow(col,vec3(1./2.2));
+  col*=1.-.30*smoothstep(.45,1.15,length(p*vec2(.9,1.)));
+  col+=(hash12(fc+fract(uTime)*57.)-.5)/255.;
+  fragColor=vec4(col,1.);
+}
+</script>
+
+<script>
+(() => {
+'use strict';
+
+// =====================================================================
+//  TIMING.  One star generation takes 4 hours, resuming at the saved phase on every load. For development the
+//  loop can be flipped to a short 5 minute one: press F, or load the page with ?gen=dev.
+// =====================================================================
+const PRODUCTION_LOOP_SECONDS = 4 * 3600;    // whole life cycle in 4 hours
+const DEV_LOOP_SECONDS = 300;                // short development loop: 5 minutes
+const FPS = 30;                              // slow, ambient motion: 30 fps is plenty and kind to GPUs
+const MAX_PIXELS = 4.2e6;                    // render budget; the canvas is upscaled past this
+
+const qs = new URLSearchParams(location.search);
+const LOOP_LONG = PRODUCTION_LOOP_SECONDS;
+const LOOP_BASE = +qs.get('loop') > 0 ? +qs.get('loop') : DEV_LOOP_SECONDS;   // the short alternative (?loop=N overrides)
+let genLong = !(/^(dev|short|5m)$/.test(qs.get('gen') || '') || +qs.get('loop') > 0);
+let LOOP = genLong ? LOOP_LONG : LOOP_BASE;
+const GEN_ORIGIN = 1767225600 / LOOP_LONG;   // 2026-01-01T00:00Z
+const nowS = () => Date.now() / 1000;
+
+// Virtual time axis (in loop units; the integer part is the stellar generation).
+// The star keeps its place. The phase is advanced only by frame time, so time the computer spends asleep
+// (no frames) does not count, and it is saved to localStorage every second and when the page hides or
+// closes. A reload, a Plash restart, a sleep or a shutdown resumes at the saved phase.
+// ?fresh starts a new star at phase 0 instead. ?sync locks the 4 h loop to the Unix epoch instead: every
+// window and every reload then shows the same moment of the cycle (useful to keep several displays in
+// step), and the generation counter counts 4 h periods since 1 Jan 2026. Neither ?sync nor ?fresh nor a
+// captured frame (?t=) saves anything.
+const SYNC = qs.has('sync'), FRESH = qs.has('fresh'), CAPTURE = qs.has('t');
+const SAVE_KEY = 'ambientclock.stellar-cycle';
+function loadPhase() {
+  try { const v = JSON.parse(localStorage.getItem(SAVE_KEY)); return v && Number.isFinite(v.u) ? v.u : null; } catch (e) { return null; }
+}
+function savePhase() {
+  if (SYNC || FRESH || CAPTURE) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ u: tk.u, saved: Date.now() })); } catch (e) { /* storage full or blocked: keep running */ }
+}
+const saved = (!SYNC && !FRESH) ? loadPhase() : null;
+const tk = { u: saved !== null ? saved : 0, u0: 0, w0: (genLong && SYNC) ? 0 : nowS(), rate: 1, frozen: null };
+if (CAPTURE) tk.frozen = parseFloat(qs.get('t')) || 0;
+const total = () => tk.frozen !== null ? tk.frozen : (SYNC ? tk.u0 + (nowS() - tk.w0) * tk.rate / LOOP : tk.u);
+const setTotal = v => { tk.u = v; tk.u0 = v; tk.w0 = nowS(); if (tk.frozen !== null) tk.frozen = v; };
+
+// =====================================================================
+//  LIFE CYCLE.  Every boundary is a fraction of one loop.  The spans are the real stellar
+//  stages of an ~18 solar-mass star, with the brief, violent ones stretched so they read.
+//     main sequence ~ 10.5 Myr   supergiant ~ 1.3 Myr   collapse ~ 0.25 s
+//     remnant expansion ~ 2x10^5 yr   cloud infall + star formation ~ 3 Myr
+// =====================================================================
+const U = {
+  swellStart: .52, rsgReached: .685,
+  collapseStart: .745, flash: .7566,
+  expandEnd: .88,              // remnant reaches its greatest extent
+  infallEnd: .965,             // cloud has settled into a compact, spinning disc
+  protoStart: .90, igniteStart: .945, birthEnd: 1.0
+};
+const STAGES = [
+  { key: 'ms',       name: 'MAIN SEQUENCE',        a: 0,    b: .52,   jump: 0 },
+  { key: 'swell',    name: 'SHELL EXPANSION',      a: .52,  b: .685,  jump: .54 },
+  { key: 'rsg',      name: 'RED SUPERGIANT',       a: .685, b: .745,  jump: .70 },
+  { key: 'collapse', name: 'CORE COLLAPSE',        a: .745, b: .7566, jump: .7455 },
+  { key: 'sn',       name: 'SUPERNOVA',            a: .7566,b: .80,   jump: .7566 },
+  { key: 'remnant',  name: 'REMNANT',              a: .80,  b: .88,   jump: .83 },
+  { key: 'infall',   name: 'GRAVITATIONAL INFALL', a: .88,  b: .965,  jump: .90 },
+  { key: 'birth',    name: 'PROTOSTAR',            a: .965, b: 1,     jump: .972 }
+];
+const TIMELINE = [
+  { name: 'MAIN SEQUENCE', a: 0,     b: .52 },
+  { name: 'SUPERGIANT',    a: .52,   b: .745 },
+  { name: 'SUPERNOVA',     a: .745,  b: .88 },
+  { name: 'INFALL',        a: .88,   b: .965 },
+  { name: 'BIRTH',         a: .965,  b: 1 }
+];
+
+const R_MS0 = .027, R_MS1 = .034, R_RSG = .200;
+const T_MS0 = 33000, T_MS1 = 29500, T_RSG = 3500;
+const LUM_MS = 3.8, SPIKE_MS = 1.6, SPIKEL_MS = .14, RMAX = .54, SMIN = .14;
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const llerp = (a, b, t) => Math.exp(lerp(Math.log(a), Math.log(b), t));
+const hashf = n => { const s = Math.sin(n * 12.9898 + 4.1414) * 43758.5453; return s - Math.floor(s); };
+
+// Blackbody-ish color, tuned a touch more saturated than raw Planck for the cool end.
+function kelvin(K) {
+  const t = K / 100; let r, g, b;
+  r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -.1332047592);
+  g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -.0755148492);
+  b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const lin = v => Math.pow(clamp(v / 255), 2.2);
+  let c = [lin(r), lin(g), lin(b)];
+  const cool = sstep(5200, 3000, K);          // push cool stars toward deeper orange-red
+  c = [c[0], c[1] * (1 - .32 * cool), c[2] * (1 - .62 * cool)];
+  return c;
+}
+
+// Everything the renderer and HUD need, as a pure function of (virtual time, wall seconds).
+function model(tot, t, wall = t) {
+  const cycle = Math.floor(tot), u = tot - cycle;
+  const m = { u, cycle, seed: hashf(cycle + 1) * 9 + 1 };
+
+  // ---------- the star ----------
+  let R, T, lum, conv, convScale, spike, spikeL;
+  const msT = clamp(u / U.swellStart);
+  const sw = sstep(U.swellStart, U.rsgReached, u);                 // post-main-sequence expansion, 0..1
+  const c = sstep(U.collapseStart, U.flash, u);                    // core collapse, 0..1
+  const f = sstep(U.flash - .0002, U.flash, u) * Math.pow(1 - sstep(U.flash, .80, u), 2);   // shock-breakout flash
+  const pStart = U.protoStart;
+  if (u < .775) {
+    R = llerp(lerp(R_MS0, R_MS1, msT), R_RSG, sw);
+    T = llerp(lerp(T_MS0, T_MS1, msT), T_RSG, sstep(.535, U.rsgReached, u));
+    const pulse = sw * (.020 * Math.sin(t * .70) + .011 * Math.sin(t * 1.9 + 1.3)) * (1 + 3 * sstep(.70, U.collapseStart, u));
+    R *= 1 + pulse;
+    lum = lerp(LUM_MS, 2.3, sw);
+    conv = lerp(.30, .95, sw) * (1 - c);
+    convScale = lerp(5, 2.3, sw);
+    R *= lerp(1, .02, Math.pow(c, 5));
+    // The envelope hides the collapsing core, so the surface stays a steady red giant until the shock breaks out
+    const brk = sstep(U.flash - .0002, U.flash, u);
+    T = llerp(T, 45000, brk);
+    lum *= lerp(1, 3, brk) * (1 - sstep(.7575, .775, u));
+    spike = SPIKE_MS * (1 - .35 * sw);
+    spikeL = SPIKEL_MS;
+  } else if (u < pStart) {
+    R = .01; T = u < .80 ? 45000 : 2400; lum = 0; conv = .5; convScale = 3; spike = 0; spikeL = .06;
+  } else {
+    const p1 = sstep(pStart, U.igniteStart, u), ig = sstep(U.igniteStart, 1, u);
+    R = llerp(llerp(.008, .034, p1), R_MS0, ig);
+    T = llerp(llerp(2400, 3300, p1), T_MS0, Math.pow(ig, 1.4));
+    lum = lerp(lerp(0, .35, p1), LUM_MS, ig);
+    conv = lerp(.5, .30, ig);
+    convScale = lerp(3, 5, ig);
+    spike = SPIKE_MS * Math.pow(lum / LUM_MS, 1.6);
+    spikeL = lerp(.05, SPIKEL_MS, ig);
+  }
+  spike += 5 * f;
+  spikeL += .22 * f;
+  m.R = R; m.T = T; m.lum = lum; m.conv = conv; m.convScale = convScale;
+  m.spike = spike; m.spikeL = spikeL; m.flash = f;
+  m.col = kelvin(T);
+  m.env = sw * (.75 + .5 * sstep(.70, U.collapseStart, u)) * (1 - sstep(U.flash, .775, u));
+  m.sw = sw; m.c = c;
+  // the star is a featureless point of light (no edge, no spots) until it has cooled and swollen; newborn stars start that way too
+  m.blown = u < U.collapseStart ? 1 - sstep(.08, .55, sw) : u < U.protoStart ? 0 : 1;
+  m.lump = sw * (.03 + .045 * sstep(.62, .74, u)) * (1 - sstep(U.collapseStart, U.flash, u));   // irregular supergiant outline
+
+  // ---------- remnant / nebula ----------
+  let s = 0;
+  if (u > U.flash) {
+    if (u < U.expandEnd) { const x = (u - U.flash) / (U.expandEnd - U.flash); s = 1 - Math.pow(1 - x, 3); }
+    else if (u < U.infallEnd) {
+      // accelerating infall that lands softly: speed falls to zero as the disc settles (no sudden stop)
+      const y = Math.pow((u - U.expandEnd) / (U.infallEnd - U.expandEnd), 1.2);
+      s = SMIN + (1 - SMIN) * (1 - y * y * y * (y * (6 * y - 15) + 10));
+    }
+    else s = SMIN;
+  }
+  const a = clamp((u - U.flash) / (U.expandEnd - U.flash));
+  m.s = s; m.age = a;
+  m.shockR = s * RMAX;
+  m.shock = (.02 + 2.3 * Math.exp(-4.6 * a)) * (1 - sstep(.80, .87, u)) * sstep(U.flash, U.flash + .002, u);
+  m.ejecta = (.07 + 2.0 * Math.exp(-5.6 * a)) * (1 + 2.2 * (1 - s)) * (1 - sstep(.90, .96, u));
+  m.cloud = (u < U.expandEnd ? .6 * Math.exp(-5 * a) : 0) + .22 + 1.1 * Math.pow(1 - s, 2);
+  m.cloudA = sstep(U.flash, U.flash + .004, u) * (1 - sstep(.975, .998, u));
+  m.compact = 1 - s;
+  m.flat = u > U.expandEnd ? sstep(.6, .16, s) : 0;
+  m.swirl = u > U.expandEnd ? 7 * Math.pow(1 - s, 3) + 12 * Math.pow(clamp((u - .93) / .07), 2) : 0;   // the disc keeps turning after it settles
+  m.jet = sstep(.915, .955, u) * (1 - sstep(.975, .995, u));
+  // pulsar: a neutron star, kicked out of the remnant at several hundred km/s
+  const kick = hashf(cycle + 7.7) * 6.2832;
+  const dist = .62 * (1 - Math.pow(1 - a, 2));
+  m.pulsar = sstep(U.flash, U.flash + .006, u) * (1 - sstep(.84, .90, u));
+  m.pulsarPos = [Math.cos(kick) * dist, Math.sin(kick) * dist];
+  m.pulsarPh = t * 1.6;                     // spin runs on the loop-scaled clock like everything else
+  // supernova brightness: a white-out at breakout that relaxes into an over-exposed fireball
+  m.white = sstep(U.flash - .0002, U.flash, u) * Math.pow(1 - sstep(U.flash, .778, u), 3);
+  // expansion look: 3D ejecta shell (decelerating relative to the blast), cooling colour, fireball, light echo
+  const born = sstep(U.flash, U.flash + .002, u);
+  m.new = 1 - sstep(.80, .885, u);
+  m.ejR = m.shockR * (1 - .30 * sstep(0, .75, a));
+  m.hot = Math.exp(-a * 7) * born;
+  m.fire = 1.5 * Math.exp(-a * 9) * born;
+  m.fireT = Math.exp(-a * 5);
+  m.echoR = 1.7 * (1 - Math.exp(-a * 5));
+  m.echoA = born * Math.exp(-a * 4) * (1 - sstep(.25, .50, a)) * (u < U.expandEnd ? 1 : 0);
+  m.expo = 1 + 1.5 * Math.exp(-4.2 * a) * sstep(U.flash - .0002, U.flash + .0002, u);
+  return m;
+}
+
+// =====================================================================
+//  HUD text, derived from the same model so the numbers always match the picture.
+// =====================================================================
+const SUPC = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+const sup = n => String(n).split('').map(ch => SUPC[ch] || ch).join('');
+function sci(v, d = 1) { if (!isFinite(v) || v === 0) return '0'; const e = Math.floor(Math.log10(Math.abs(v))); return (v / Math.pow(10, e)).toFixed(d) + '×10' + sup(e); }
+function num(v, d = 0) { return v >= 1e5 ? sci(v) : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+const YR = 31557600;
+function dur(s) {
+  if (s < 1) return s.toFixed(2) + ' s';
+  if (s < 60) return s.toFixed(1) + ' s';
+  if (s < 3600) return (s / 60).toFixed(1) + ' min';
+  if (s < 86400) return (s / 3600).toFixed(1) + ' h';
+  if (s < YR) return Math.round(s / 86400) + ' d';
+  if (s < 1e3 * YR) return (s / YR).toFixed(1) + ' yr';
+  if (s < 1e6 * YR) return (s / YR / 1e3).toFixed(1) + ' kyr';
+  return (s / YR / 1e6).toFixed(2) + ' Myr';
+}
+// Time since core bounce (s), log-spaced so seconds, days, centuries and millennia each get their share of the loop.
+// The exponent puts the end of the expansion at ~220 kyr, when the blast wave below reaches 120 ly (the cloud's radius).
+const tPlus = u => Math.pow(10, -1 + 14.98 * (1 - Math.pow(1 - clamp((u - U.flash) / (U.infallEnd - U.flash)), 2.88)));
+// Blast wave of a 10^51 erg explosion in gas of 1 atom/cm³: free expansion at 10,000 km/s, Sedov-Taylor (R ∝ t^0.4)
+// after a few centuries, radiative snowplow (R ∝ t^0.3) after ~30 kyr.
+const SN_V0 = 1e4, SN_T1 = 330 * YR, SN_T2 = 3e4 * YR, LY_KM = 9.4607e12, AU_KM = 1.496e8;
+const blastR = t => SN_V0 * t * Math.pow(1 + t / SN_T1, -.6) * Math.pow(1 + t / SN_T2, -.1);
+const blastV = t => blastR(t) / t * (1 - .6 * t / (SN_T1 + t) - .1 * t / (SN_T2 + t));
+const len = km => km < 1.5e7 ? num(km) + ' km' : km < .05 * LY_KM ? num(km / AU_KM, km < 10 * AU_KM ? 1 : 0) + ' AU'
+  : num(km / LY_KM, km < LY_KM ? 2 : km < 10 * LY_KM ? 1 : 0) + ' ly';
+function stageOf(u) { for (const s of STAGES) if (u >= s.a && u < s.b) return s; return STAGES[STAGES.length - 1]; }
+
+function hud(m) {
+  const u = m.u, st = stageOf(u);
+  const rows = [['STAGE', st.name, 'stage']];
+  if (u < U.collapseStart || u >= U.infallEnd) {
+    // a luminous star: real (not screen) radius, temperature and luminosity
+    let Rs, mass, age;
+    if (u < U.collapseStart) {
+      Rs = llerp(llerp(7, 12, clamp(u / U.swellStart)), 900, m.sw);
+      mass = 18 - 1.7 * sstep(.6, .745, u);
+      age = u < U.swellStart ? .04 + 10.5 * u / U.swellStart : 10.54 + 1.3 * (u - U.swellStart) / (U.flash - U.swellStart);
+    } else {                                   // pre-main-sequence contraction onto the main sequence
+      Rs = 7 * m.R / R_MS0; mass = 18 * Math.pow(sstep(U.expandEnd, 1, u), .8); age = .04;
+    }
+    const L = Rs * Rs * Math.pow(m.T / 5772, 4);
+    rows.push(['MASS', mass.toFixed(1) + ' M☉'], ['RADIUS', num(Rs, Rs < 100 ? 1 : 0) + ' R☉'],
+      ['TEMPERATURE', num(Math.round(m.T / 10) * 10) + ' K'], ['LUMINOSITY', sci(L) + ' L☉'],
+      ['AGE', age.toFixed(2) + ' Myr']);
+  } else if (u < U.flash) {
+    const k = clamp((u - U.collapseStart) / (U.flash - U.collapseStart));
+    rows.push(['IRON CORE', '1.4 M☉'], ['CORE RADIUS', num(llerp(3000, 12, k * k), 0) + ' km'],
+      ['CORE TEMP', sci(llerp(8e9, 2e11, k), 1) + ' K'], ['INFALL SPEED', lerp(.05, .25, k).toFixed(2) + ' c'],
+      ['T −', (1 - k).toFixed(2) + ' s']);
+  } else if (u < U.expandEnd) {
+    const ts = tPlus(u);
+    rows.push(['EJECTA', '14.9 M☉'], ['SHELL RADIUS', len(blastR(ts))],
+      ['SHOCK SPEED', num(Math.round(blastV(ts) / 10) * 10) + ' km/s'],
+      ['NEUTRON STAR', m.pulsar > .02 ? '1.4 M☉ · PULSAR' : '1.4 M☉'], ['T +', dur(ts)]);
+  } else if (u < U.infallEnd) {
+    const ts = tPlus(u);
+    const acc = 18 * Math.pow(sstep(U.expandEnd, 1, u), .8);
+    // ejecta plus the interstellar gas swept up inside 120 ly (1 atom/cm³)
+    rows.push(['CLOUD MASS', '7,200 M☉'], ['CLOUD RADIUS', num(m.s * 120, m.s * 120 < 10 ? 1 : 0) + ' ly'],
+      ['ACCRETED', acc.toFixed(1) + ' M☉'], ['ANGULAR RATE', sci(1.2e-14 / Math.max(m.s * m.s, .0012), 1) + ' rad/s'], ['T +', dur(ts)]);
+  }
+  return rows;
+}
+
+// =====================================================================
+//  DOM: static pieces
+// =====================================================================
+const $ = id => document.getElementById(id);
+const psrEl = $('psr');
+const canvas = $('gl'), svg = $('orbits'), dialSvg = $('dial'), dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+// Analog dial centred on the star: the star is the hub the hands turn around.
+const DIAL_R = .40;                              // dial radius, fraction of screen height
+const HAND = { hour: .215, minute: .335, second: .365 };
+let cx = 0, cy = 0, H = 0, W = 0;
+const hands = {};
+function buildOrbits() {
+  svg.textContent = ''; dialSvg.textContent = '';
+  W = innerWidth; H = innerHeight; cx = W / 2; cy = H / 2;
+  for (const e of [svg, dialSvg]) e.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const R = DIAL_R * H, u = Math.max(1, H / 1080);
+  const pt = (a, r) => [cx + Math.sin(a) * r, cy - Math.cos(a) * r];
+  const warm = '#f3ede2';
+  // soft shadow (a glow of darkness, never an outline) keeps thin strokes legible over bright nebula
+  const shadow = (id, x, y, w, h, dev, op) => {
+    const f = mk('filter', { id, filterUnits: 'userSpaceOnUse', x, y, width: w, height: h });
+    f.appendChild(mk('feDropShadow', { dx: 0, dy: 0, stdDeviation: dev, 'flood-color': '#000', 'flood-opacity': op }));
+    return f;
+  };
+  // ---- static dial (own SVG so the filter is rasterised once, not every frame)
+  const defs = mk('defs', {}); defs.appendChild(shadow('dsh', 0, 0, W, H, 2.2 * u, .85)); dialSvg.appendChild(defs);
+  const dg = mk('g', { filter: 'url(#dsh)' }); dialSvg.appendChild(dg);
+  dg.appendChild(mk('circle', { cx, cy, r: R, fill: 'none', stroke: 'rgba(244,238,226,.42)', 'stroke-width': 1 * u }));
+  dg.appendChild(mk('circle', { cx, cy, r: R - 14 * u, fill: 'none', stroke: 'rgba(244,238,226,.12)', 'stroke-width': 1 }));
+  for (let i = 0; i < 60; i++) {
+    const a = i * Math.PI / 30, major = i % 5 === 0, len = (major ? 14 : 6) * u;
+    const [x1, y1] = pt(a, R), [x2, y2] = pt(a, R - len);
+    dg.appendChild(mk('line', { x1, y1, x2, y2, stroke: major ? 'rgba(244,238,226,.92)' : 'rgba(244,238,226,.38)', 'stroke-width': (major ? 1.5 : .8) * u }));
+  }
+  for (let i = 1; i <= 12; i++) {
+    const [x, y] = pt(i * Math.PI / 6, R - 36 * u);
+    const t = mk('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'rgba(244,238,226,.86)',
+      'font-size': Math.max(14, 2.2 * Math.min(W, H) / 100), 'font-weight': 200, 'letter-spacing': '.06em' });
+    t.textContent = i; dg.appendChild(t);
+  }
+  // ---- hands: fine tapered needles, no keylines, in the spirit of the Interstellar watch faces
+  const hl = Math.max(HAND.second * H, 1) + 60 * u;
+  const hdefs = mk('defs', {}); hdefs.appendChild(shadow('hsh', -40 * u, -hl, 80 * u, hl + 90 * u, 2.4 * u, .8)); svg.appendChild(hdefs);
+  const taper = (len, wBase, wTip, tail, fill) => {
+    const g = mk('g', {}), L = len * H, tl_ = tail * u;
+    const pts = `${-wBase * u},${tl_} ${-wTip * u},${-L} ${wTip * u},${-L} ${wBase * u},${tl_}`;
+    g.appendChild(mk('polygon', { points: pts, fill, filter: 'url(#hsh)' }));
+    return g;
+  };
+  hands.hour = taper(HAND.hour, 2.3, .7, 20, warm);
+  hands.minute = taper(HAND.minute, 1.6, .5, 24, warm);
+  const sec = mk('g', {});
+  const sg = mk('g', { filter: 'url(#hsh)' });
+  sg.appendChild(mk('line', { x1: 0, y1: 34 * u, x2: 0, y2: -HAND.second * H, stroke: '#ffa24a', 'stroke-width': 1 * u }));
+  sg.appendChild(mk('circle', { cx: 0, cy: 34 * u, r: 3.4 * u, fill: 'none', stroke: '#ffa24a', 'stroke-width': 1 * u }));
+  sec.appendChild(sg);
+  hands.second = sec;
+  for (const k of ['hour', 'minute', 'second']) { hands[k].setAttribute('transform', `translate(${cx} ${cy})`); svg.appendChild(hands[k]); }
+  svg.appendChild(mk('circle', { cx, cy, r: 3.6 * u, fill: warm }));
+  svg.appendChild(mk('circle', { cx, cy, r: 1.4 * u, fill: '#ffa24a' }));
+}
+
+const tl = $('tl');
+const tlLabs = [];
+function buildTimeline() {
+  tl.textContent = '';
+  const done = document.createElement('div'); done.className = 'done'; tl.appendChild(done);
+  const bounds = new Set([0, 1]);
+  STAGES.forEach(s => bounds.add(s.a));
+  bounds.forEach(b => { const e = document.createElement('div'); e.className = 'seg'; e.style.left = (b * 100) + '%'; tl.appendChild(e); });
+  tlLabs.length = 0;
+  TIMELINE.forEach(s => {
+    const e = document.createElement('div'); e.className = 'lab'; e.textContent = s.name;
+    e.style.left = ((s.a + s.b) / 2 * 100) + '%'; tl.appendChild(e); tlLabs.push(e);
+  });
+  const mkr = document.createElement('div'); mkr.className = 'mk'; tl.appendChild(mkr);
+  tl._done = done; tl._mk = mkr;
+}
+
+// =====================================================================
+//  WebGL
+// =====================================================================
+let gl = null, prog = null, uni = {}, scale = 1;
+function compile(type, src) {
+  const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+  return sh;
+}
+function initGL() {
+  gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) { $('nogl').style.display = 'flex'; return false; }
+  const vs = '#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, $('fs').textContent.trim()));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  } catch (e) { console.error(e); $('nogl').textContent = 'SHADER ERROR — SEE CONSOLE'; $('nogl').style.display = 'flex'; return false; }
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  uni = {};
+  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(prog, i).name; uni[nm] = gl.getUniformLocation(prog, nm); }
+  return true;
+}
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  let w = innerWidth * dpr, h = innerHeight * dpr;
+  const k = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h))) * scale;
+  canvas.width = Math.max(2, Math.round(w * k)); canvas.height = Math.max(2, Math.round(h * k));
+  if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+  buildOrbits();
+}
+const u1 = (n, v) => { if (uni[n] !== undefined) gl.uniform1f(uni[n], v); };
+const u2 = (n, a, b) => { if (uni[n] !== undefined) gl.uniform2f(uni[n], a, b); };
+const u3 = (n, v) => { if (uni[n] !== undefined) gl.uniform3f(uni[n], v[0], v[1], v[2]); };
+
+function draw(m, t) {
+  u2('uRes', canvas.width, canvas.height); u1('uTime', t); u1('uSeed', m.seed);
+  u1('uStarR', m.R); u3('uStarCol', m.col); u1('uStarLum', m.lum); u1('uConv', m.conv); u1('uConvScale', m.convScale);
+  u1('uNew', m.new); u1('uEjR', m.ejR); u1('uHot', m.hot); u1('uFire', m.fire); u1('uFireT', m.fireT); u1('uEchoR', m.echoR); u1('uEchoA', m.echoA);
+  u1('uLump', m.lump); u1('uBlown', m.blown); u1('uSpin', spinAng); u1('uWhite', m.white); u1('uExpo', m.expo);
+  u1('uSpike', m.spike); u1('uSpikeL', m.spikeL); u1('uEnv', m.env); u1('uFlash', m.flash);
+  u1('uShockR', m.shockR); u1('uShock', m.shock); u1('uEjecta', m.ejecta); u1('uCloud', m.cloud); u1('uCloudA', m.cloudA);
+  u1('uCompact', m.compact); u1('uSwirl', m.swirl); u1('uFlat', m.flat); u1('uJet', m.jet);
+  u2('uPulsarPos', m.pulsarPos[0], m.pulsarPos[1]); u1('uPulsar', m.pulsar); u1('uPulsarPh', m.pulsarPh);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// =====================================================================
+//  HUD update + main loop
+// =====================================================================
+// Surface spin is scaled to the loop length, so a 4 h generation turns slowly and a 5 min one turns fast.
+// Calibrated on the 4 h generation (one turn about every 3 minutes: a gentle but visible drift); shorter loops
+// spin proportionally faster, so the 5 min dev loop whirls about 48x as fast. ?spin=2 doubles it, ?spin=.5 halves it.
+const SPIN_RATE_4H = .035 * (+qs.get('spin') > 0 ? +qs.get('spin') : 1);   // rad/s at LOOP_LONG
+let spinAng = 0;
+const spinBtn = document.getElementById('spinbtn'), toastEl = document.getElementById('toast');
+const fmtLoop = s => s >= 3600 ? (s / 3600).toFixed(s % 3600 ? 1 : 0) + ' HR' : s >= 60 ? (s / 60).toFixed(s % 60 ? 1 : 0) + ' MIN' : s + ' SEC';
+let toastT = 0;
+function toast(msg) { toastEl.textContent = msg; toastEl.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = 0; }, 2200); }
+function labelGen() { spinBtn.textContent = 'ONE GENERATION · ' + fmtLoop(LOOP) + ' · F'; }
+function toggleGen() {
+  const v = total();                                 // keep the current moment of the cycle
+  genLong = !genLong; LOOP = genLong ? LOOP_LONG : LOOP_BASE;
+  setTotal(v); labelGen();
+  toast('ONE STAR GENERATION  ·  ' + fmtLoop(LOOP));
+}
+spinBtn.addEventListener('click', toggleGen);
+// save the moment the display sleeps, hides, or is closed, so nothing since the last second is lost
+addEventListener('pagehide', savePhase);
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePhase(); });
+labelGen();
+let lastSec = -1, lastHud = '', frameCount = 0, slow = 0;
+function updateClock(d) {
+  const h = d.getHours(), mi = d.getMinutes(), se = d.getSeconds() + d.getMilliseconds() / 1000;
+  const mf = mi + se / 60, hf = (h % 12) + mf / 60;
+  hands.hour.setAttribute('transform', `translate(${cx} ${cy}) rotate(${hf * 30})`);
+  hands.minute.setAttribute('transform', `translate(${cx} ${cy}) rotate(${mf * 6})`);
+  // the second hand ticks like a mechanical movement: a quick step with a small overshoot that settles
+  const sf = se % 1, tick = 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  hands.second.setAttribute('transform', `translate(${cx} ${cy}) rotate(${(Math.floor(se) - 1) * 6 + tick})`);
+  if (d.getSeconds() !== lastSec) {
+    lastSec = d.getSeconds();
+    timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+    dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+  }
+}
+function updateHud(m) {
+  const rows = hud(m).map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v ${r[2] || ''}">${r[1]}</span></div>`);
+  // generation 1 is the star born at load (with ?sync: count 4 h periods since 1 Jan 2026)
+  const gen = (SYNC && m.cycle >= GEN_ORIGIN) ? m.cycle - GEN_ORIGIN + 1 : m.cycle + 1;
+  rows.push(`<div class="row"><span class="k">GENERATION</span><span class="v">№ ${gen.toLocaleString('en-US')}</span></div>`);
+  const html = rows.join('');
+  if (html !== lastHud) { dataEl.innerHTML = html; lastHud = html; }
+  tl._done.style.width = (m.u * 100) + '%'; tl._mk.style.left = (m.u * 100) + '%';
+  const cur = TIMELINE.findIndex(s => m.u >= s.a && m.u < s.b);
+  tlLabs.forEach((e, i) => e.classList.toggle('on', i === cur));
+}
+
+let last = 0, fpsAvg = 30, simT = 0, lastScrim = 1, lastSave = 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / FPS - 2) return;
+  const dt = ts - last; last = ts;
+  if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
+  // the star ages only while frames are arriving: a gap of more than half a second (asleep, hidden, hitched) is not time
+  if (!SYNC && tk.frozen === null && dt <= 500) tk.u += dt / 1000 * tk.rate / LOOP;
+  if (ts - lastSave > 1000) { savePhase(); lastSave = ts; }
+  const t = ts / 1000;
+  spinAng += Math.min(dt, 100) / 1000 * SPIN_RATE_4H * LOOP_LONG / LOOP;
+  // Everything that animates (pulsation, surface boil, ejecta drift) runs on a clock scaled to the loop
+  // length, so a 4 h generation breathes and churns 48x slower than the 5 min one.
+  simT += Math.min(dt, 100) / 1000 * 300 / LOOP;
+  const m = model(total(), simT, t);
+  updateClock(new Date());
+  if ((frameCount++ & 3) === 0) updateHud(m);
+  if (devOn) {
+    devEl.innerHTML = `u = ${m.u.toFixed(4)} · ${stageOf(m.u).name}<br>loop ${LOOP}s · ×${tk.rate}${tk.frozen !== null ? ' · PAUSED' : ''}<br>${fpsAvg.toFixed(0)} fps · ${canvas.width}×${canvas.height} · scale ${scale.toFixed(2)}<br>space pause · ← → scrub · 1-8 stages · [ ] speed · d hide`;
+  }
+  // label the pulsar (the spinning beam after the explosion) while it is visible
+  const px_ = cx + m.pulsarPos[0] * H, py_ = cy - m.pulsarPos[1] * H;
+  const showP = m.pulsar > .12 && px_ > 40 && px_ < W - 160 && py_ > 40 && py_ < H - 40;
+  psrEl.style.opacity = showP ? Math.min(1, (m.pulsar - .12) * 3) : 0;
+  psrEl.style.transform = `translate(${px_ + 34}px, ${py_ - 7}px)`;
+  if (gl) {
+    const scrim = 1 - clamp(Math.max(m.white, m.fire * .8, m.flash));   // the legibility gradients must not clip a white-out
+    if (Math.abs(scrim - lastScrim) > .01) { document.body.style.setProperty('--scrim', scrim.toFixed(2)); lastScrim = scrim; }
+    draw(m, simT);
+    // adaptive resolution: back off if the GPU can't hold the frame rate
+    if (dt > 1000 / FPS * 1.6) slow++; else slow = Math.max(0, slow - 1);
+    if (slow > 40 && scale > .5) { scale *= .85; slow = 0; resize(); }
+  }
+}
+
+// =====================================================================
+//  Dev controls (keyboard; harmless in Plash, which has no keyboard focus)
+// =====================================================================
+let devOn = qs.has('dev');
+function curTotal() { return total(); }
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'd') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; spinBtn.style.display = devOn ? 'block' : 'none'; }
+  else if ((k === 'f' || k === 'F') && !e.metaKey && !e.ctrlKey) toggleGen();
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen === null) { tk.frozen = curTotal(); } else { const v = tk.frozen; tk.frozen = null; setTotal(v); } }
+  else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+    const step = (e.shiftKey ? .05 : .005) * (k === 'ArrowRight' ? 1 : -1); setTotal(Math.max(0, curTotal() + step));
+  } else if (/^[1-8]$/.test(k)) { setTotal(Math.floor(curTotal()) + STAGES[+k - 1].jump); }
+  else if (k === '[' || k === ']') {
+    const v = curTotal(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), .125, 64); setTotal(v);
+  }
+});
+if (devOn) { devEl.style.display = 'block'; spinBtn.style.display = 'block'; }
+
+buildTimeline();
+const ok = initGL();
+resize();
+addEventListener('resize', resize);
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => { initGL(); resize(); });
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

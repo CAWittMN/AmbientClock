@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Entropy — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.16em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.2em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.06em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:6vmin}
+#padnote{right:4.6vw;top:5.4vh;font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);text-align:right;line-height:1.9}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#toast.on{opacity:1}
+#dev{right:4.6vw;top:calc(5.4vh + 9vmin);text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+.xtra{transition:opacity .7s ease!important}
+body.idle .xtra{opacity:0!important;transition-duration:1.6s!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Entropy</h1>
+  <p>Ordered at the start, spreading toward equilibrium</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div class="hud xtra" id="padnote">SPACE PAUSE · R REAL TIME<br>D DEV</div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<!-- ============================================================================================
+     ENTROPY. A box of gas: N particles, each one a random walker that bounces off the walls. They
+     start packed into one corner cell of the box, the most ordered state it can be in (one way to
+     be arranged, so S = 0). The box is coarse-grained into 5 × 5 cells, and a macrostate is just the count in each cell.
+     The number of particle arrangements that give those counts is W = N! / ∏ n_c!, and Boltzmann's
+     entropy is S = k ln W. Nothing in the walk prefers the crowded side, but there are vastly more
+     arrangements with the particles spread out than packed, so S climbs and stays near its maximum,
+     with only small fluctuations that grow smaller as N grows.
+     Each step is a random walk, not a billiard collision, so this is diffusion rather than gas
+     kinetics. The preparation at the start of each cycle is the one step that is not physics: it is
+     the cycle beginning again.
+     ============================================================================================ -->
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+// ---- the box and the walk
+const N = 1000, GRID = 5, CELLS = GRID * GRID;               // 1000 particles, a 5 × 5 coarse-grained grid
+const STEPS_PER_S = 120;                                     // the walk's fixed time step, so a moment in time always has the same arrangement
+const STEP = .018;                                           // each step moves a particle by up to this (the box is 1 wide)
+const CYCLE = 120;                                           // seconds from a packed box to the next one
+const FADE = 1.5;                                            // seconds for the box to appear and to leave
+const HIST_EVERY = 30;                                       // record the entropy every quarter second
+
+const frozen = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : null;
+let paused = null, t0 = Date.now() / 1000, w0 = performance.now() / 1000;
+const nowS = () => paused !== null ? paused : frozen !== null ? frozen : t0 + (performance.now() / 1000 - w0);
+
+// ---- a seeded random number generator, so each cycle is reproducible
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ---- the walk's state
+const px = new Float64Array(N), py = new Float64Array(N);
+let cur = -1, rand = null, steps = 0, hist = [];
+// ln(n!) for every count, so ln W is an exact sum of logs
+const LF = new Float64Array(N + 1); for (let n = 1; n <= N; n++) LF[n] = LF[n - 1] + Math.log(n);
+const LNW_MAX = LF[N] - CELLS * LF[N / CELLS];               // the uniform arrangement: the most ways to be
+
+function lnW() {
+  const n = new Float64Array(CELLS);
+  for (let i = 0; i < N; i++) {
+    const cx = Math.min(GRID - 1, Math.floor(px[i] * GRID)), cy = Math.min(GRID - 1, Math.floor(py[i] * GRID));
+    n[cy * GRID + cx]++;
+  }
+  let s = LF[N];
+  for (let c = 0; c < CELLS; c++) s -= LF[n[c]];
+  return { w: s, n };
+}
+
+function resetCycle(c) {
+  cur = c; rand = rng(c * 2654435761 + 12345); steps = 0; hist = [];
+  for (let i = 0; i < N; i++) { px[i] = rand() * .2; py[i] = rand() * .2; }   // packed into one corner cell: ln W = 0
+  hist.push({ t: 0, s: lnW().w / LNW_MAX });
+}
+function stepOnce() {
+  for (let i = 0; i < N; i++) {
+    let x = px[i] + (rand() * 2 - 1) * STEP, y = py[i] + (rand() * 2 - 1) * STEP;
+    if (x < 0) x = -x; if (x > 1) x = 2 - x;                 // the walls reflect
+    if (y < 0) y = -y; if (y > 1) y = 2 - y;
+    px[i] = x; py[i] = y;
+  }
+}
+function advanceTo(tc) {
+  const target = Math.floor(tc * STEPS_PER_S);
+  while (steps < target) {
+    stepOnce(); steps++;
+    if (steps % HIST_EVERY === 0) hist.push({ t: steps / STEPS_PER_S, s: lnW().w / LNW_MAX });
+  }
+}
+
+// ---- layout (fractions of the window)
+let W = 0, H = 0, dpr = 1, bx0, by0, bs, gx0, gx1, gy0, gy1;
+function layout() {
+  bs = H * .48; bx0 = W * .5 - bs * .5; by0 = H * .14;
+  gx0 = W * .3; gx1 = W * .7; gy0 = H * .72; gy1 = H * .86;
+}
+
+// ---- drawing
+function drawBox(fade, n) {
+  // the coarse-grained cells: each is lit in proportion to how many particles it holds
+  const cs = bs / GRID, per = N / CELLS;
+  for (let c = 0; c < CELLS; c++) {
+    const cx = c % GRID, cy = (c - cx) / GRID;
+    const a = clamp(n[c] / per, 0, 2) * .07 * fade;
+    ctx.fillStyle = `rgba(160,190,240,${a.toFixed(3)})`;
+    ctx.fillRect(bx0 + cx * cs, by0 + cy * cs, cs, cs);
+  }
+  ctx.strokeStyle = `rgba(214,224,244,${(.07 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = 1; k < GRID; k++) {
+    ctx.moveTo(bx0 + k * cs, by0); ctx.lineTo(bx0 + k * cs, by0 + bs);
+    ctx.moveTo(bx0, by0 + k * cs); ctx.lineTo(bx0 + bs, by0 + k * cs);
+  }
+  ctx.stroke();
+  // the walls
+  ctx.strokeStyle = `rgba(214,224,244,${(.28 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.strokeRect(bx0 + .5, by0 + .5, bs - 1, bs - 1);
+  // the particles
+  ctx.fillStyle = `rgba(214,226,250,${(.82 * fade).toFixed(3)})`;
+  for (let i = 0; i < N; i++) {
+    ctx.beginPath(); ctx.arc(bx0 + px[i] * bs, by0 + py[i] * bs, 1.9, 0, TAU); ctx.fill();
+  }
+}
+function drawGraph(tc, fade) {
+  const X = t => gx0 + (gx1 - gx0) * clamp(t / CYCLE), Y = v => gy1 - (gy1 - gy0) * clamp(v);
+  ctx.font = `${Math.max(9, H * .0115)}px -apple-system, Helvetica Neue, sans-serif`;
+  // the maximum: the uniform box, where S is at its largest
+  ctx.setLineDash([3, 5]); ctx.strokeStyle = `rgba(214,224,244,${(.22 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(gx0, Y(1)); ctx.lineTo(gx1, Y(1)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.fillStyle = `rgba(214,224,244,${(.4 * fade).toFixed(3)})`;
+  ctx.fillText('max', gx0 - 8, Y(1)); ctx.fillText('0', gx0 - 8, Y(0));
+  ctx.strokeStyle = `rgba(214,224,244,${(.12 * fade).toFixed(3)})`; ctx.beginPath(); ctx.moveTo(gx0, Y(0)); ctx.lineTo(gx1, Y(0)); ctx.stroke();
+  // the history, a line from the packed state to now
+  ctx.strokeStyle = `rgba(255,214,170,${(.9 * fade).toFixed(3)})`; ctx.lineWidth = 1.4; ctx.beginPath();
+  hist.forEach((p, k) => { const x = X(p.t), y = Y(p.s); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.stroke();
+  // the present moment
+  const last = hist[hist.length - 1];
+  ctx.strokeStyle = `rgba(214,224,244,${(.3 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(tc), gy0 - 2); ctx.lineTo(X(tc), gy1 + 2); ctx.stroke();
+  ctx.fillStyle = `rgba(214,224,244,${(.5 * fade).toFixed(3)})`; ctx.beginPath(); ctx.arc(X(tc), Y(last.s), 2.2, 0, TAU); ctx.fill();
+  // the arrow of time: the axis carries it, from the packed state to the next
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = `rgba(214,224,244,${(.34 * fade).toFixed(3)})`;
+  ctx.fillText('TIME  →', gx0, gy1 + 10);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${CYCLE} S`, gx1, gy1 + 10);
+}
+
+// the clock: a small analog dial centred on the box, drawn faintly behind the particles, showing the scene's time of day
+function drawDial(d, cx, cy, R, a) {
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000, min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+  const pt = (ang, r) => [cx + r * Math.sin(ang), cy - r * Math.cos(ang)];   // 0 at twelve, clockwise
+  const al = v => (v * a).toFixed(3);
+  ctx.save();
+  ctx.strokeStyle = `rgba(244,238,226,${al(.4)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+  for (let k = 0; k < 60; k++) {
+    const major = k % 5 === 0, ang = k / 60 * TAU, [x0, y0] = pt(ang, R - (major ? .1 : .05) * R), [x1, y1] = pt(ang, R);
+    ctx.strokeStyle = `rgba(244,238,226,${al(major ? .8 : .32)})`; ctx.lineWidth = major ? 1.4 : 1;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  const hand = (v, len, w, col) => { const [x, y] = pt(v, len); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); };
+  hand(hr / 12 * TAU, R * .5, 2.4, `rgba(244,238,226,${al(.85)})`);
+  hand(min / 60 * TAU, R * .8, 1.6, `rgba(244,238,226,${al(.8)})`);
+  const [tx, ty] = pt(sec / 60 * TAU + Math.PI, R * .18), [hx, hy] = pt(sec / 60 * TAU, R * .88);
+  ctx.strokeStyle = `rgba(255,162,74,${al(.95)})`; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+  ctx.fillStyle = `rgba(255,162,74,${al(.95)})`; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// ---- readings
+let hudT = 0, devOn = qs.has('dev'), lastSec = -1;
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+if (devOn) devEl.style.display = 'block';
+const ROWS_H = ['PARTICLES', 'ENTROPY, S / k', 'OF THE MAXIMUM', 'ARRANGEMENTS', 'IN THE FIRST CELL', 'TIME SINCE PACKED'];
+dataEl.innerHTML = `<div class="head"><span>THE GAS</span><span id="hs"></span></div>` +
+  ROWS_H.map((k, i) => `<div class="row"><span class="k">${k}</span><span class="v" id="v${i}"></span></div>`).join('') +
+  `<div class="note">Entropy is the logarithm of the number of ways the particles can be arranged and still look the same from far away. Spread out, there are vastly more of those ways than packed, so the count almost always grows. Fluctuations still happen; with a million particles they would be too small to see.</div>`;
+const V = [0, 1, 2, 3, 4, 5].map(i => $('v' + i)), HS = $('hs');
+const fmt = x => Math.round(x).toLocaleString('en-US');
+function renderData(tc, w, n) {
+  HS.textContent = `${N} PARTICLES`;
+  V[0].textContent = `${N}`;
+  V[1].textContent = `${fmt(w)}`;
+  V[2].textContent = `${(100 * w / LNW_MAX).toFixed(1)} %`;
+  V[3].innerHTML = `W ≈ 10<sup>${fmt(w / Math.LN10)}</sup>`;
+  V[4].textContent = `${Math.round(100 * n[0] / N)} %`;
+  V[5].textContent = `${tc.toFixed(1)} s`;
+}
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+
+// ---- the frame
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const t = nowS();
+  const c = Math.floor(t / CYCLE), tc = t - c * CYCLE;
+  if (c !== cur || tc * STEPS_PER_S < steps) resetCycle(c);      // the walk only runs forward, so a step back in time replays the cycle
+  advanceTo(tc);
+
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  layout();
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+
+  const fade = Math.min(smooth(0, FADE, tc), 1 - smooth(CYCLE - FADE, CYCLE, tc));
+  const { w, n } = lnW();
+  drawDial(new Date(t * 1000), bx0 + bs * .5, by0 + bs * .5, bs * .4, .6);
+  drawBox(fade, n);
+  drawGraph(tc, fade);
+
+  if (ts - hudT > 300 || hudT === 0) { hudT = ts; renderData(tc, w, n); }
+  updateClock(new Date(t * 1000));
+  if (devOn) devEl.innerHTML = `t ${tc.toFixed(1)} s of ${CYCLE} · cycle ${c}<br>ln W ${w.toFixed(1)} / ${LNW_MAX.toFixed(1)}<br>space pause · r real time · d hide`;
+}
+
+// ---- controls
+let toastT = 0;
+function toast(s) { const el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1400); }
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); if (paused !== null) { t0 = paused; w0 = performance.now() / 1000; paused = null; toast('RUNNING'); } else { paused = nowS(); toast('PAUSED'); } }
+  else if (k === 'r' || k === 'R') { paused = null; t0 = Date.now() / 1000; w0 = performance.now() / 1000; toast('REAL TIME'); }
+  else if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+});
+let idleT = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 4000); };
+['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+wake();
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

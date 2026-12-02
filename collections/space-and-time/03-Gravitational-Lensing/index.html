@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Gravitational Lensing — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:26vh;background:linear-gradient(to bottom,rgba(0,0,0,.5),transparent)}
+body:after{bottom:0;height:34vh;background:linear-gradient(to top,rgba(0,0,0,.7),transparent)}
+#gl,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{background:#000}
+#ov{pointer-events:none;z-index:1}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 4.4vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 4.4vmin);min-width:25vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums}
+#data .row{display:flex;justify-content:space-between;gap:3.2vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .row:last-child{border-bottom:1px solid var(--hair)}
+#data .k{letter-spacing:.3em;color:var(--faint)}
+#data .v{letter-spacing:.07em;color:var(--ink);text-align:right}
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .done{position:absolute;left:0;top:0;height:1px;background:rgba(236,243,255,.55)}
+#tl .ev{position:absolute;top:-8px;width:1px;height:16px;background:rgba(214,224,244,.62)}
+#tl .evl{position:absolute;bottom:1.1vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .evl.l{transform:none}#tl .evl.r{transform:translateX(-100%)}
+#tl .mk{position:absolute;top:-6px;width:1px;height:13px;background:#fff}
+#tl .hit{position:absolute;left:0;right:0;top:-2.2vmin;height:4.4vmin;cursor:ew-resize;pointer-events:auto;touch-action:none}
+#tl .cap{position:absolute;top:1.15vmin;left:0;font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#nogl{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;color:var(--dim);letter-spacing:.2em;font-size:12px}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="ov"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Gravitational Lensing</h1>
+  <p>Mass tells light where to go</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div id="tl" class="xtra"><div class="cap" id="tlcap"></div></div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+<div id="nogl">THIS WALLPAPER REQUIRES WEBGL 2</div>
+
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+out vec4 fragColor;
+uniform vec2  uRes;
+uniform float uTime;
+uniform vec2  uP;        // where the background sky is, relative to the lens axis (slow drift)
+uniform float uPhi;      // orientation of the main halo
+uniform vec4  uMem[10];  // cluster member galaxies: x, y, Einstein radius, seed
+
+float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec2  hash22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
+
+// JWST-style diffraction spikes
+float spikes(vec2 d, float px, float L){
+  float w=px*.62, s=0.;
+  vec2 e0=vec2(0.,1.), e1=vec2(.8660254,.5), e2=vec2(.8660254,-.5);
+  float a0=abs(dot(d,e0)), p0=dot(d,vec2(-e0.y,e0.x));
+  float a1=abs(dot(d,e1)), p1=dot(d,vec2(-e1.y,e1.x));
+  float a2=abs(dot(d,e2)), p2=dot(d,vec2(-e2.y,e2.x));
+  s+=exp(-p0*p0/(w*w))/pow(1.+a0/L,2.7)*exp(-a0/(9.*L));
+  s+=exp(-p1*p1/(w*w))/pow(1.+a1/L,2.7)*exp(-a1/(9.*L));
+  s+=exp(-p2*p2/(w*w))/pow(1.+a2/L,2.7)*exp(-a2/(9.*L));
+  float ah=abs(d.x);
+  s+=.24*exp(-d.y*d.y/(w*w))/pow(1.+ah/(L*.7),2.9)*exp(-ah/(6.*L));
+  return s;
+}
+// the few Milky Way stars in front of everything (never lensed)
+vec3 brightStars(vec2 p,float px){
+  vec3 acc=vec3(0.); float cs=.21; vec2 id=floor(p/cs);
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+    vec2 c=id+vec2(float(i),float(j));
+    vec2 h=hash22(c+7.7); if(h.x>.05) continue;
+    vec2 pos=(c+.15+.7*hash22(c+1.3))*cs; vec2 d=p-pos;
+    float m=.25+.75*pow(hash12(c+4.4),1.5);
+    float L=cs*(.03+.16*m);
+    float rr=px*(.8+1.0*m);
+    vec3 col=mix(vec3(1.,.78,.58),vec3(.70,.82,1.),hash12(c+9.));
+    acc+=col*m*(2.2*exp(-dot(d,d)/(rr*rr)) + .7*spikes(d,px,L));
+  }
+  return acc;
+}
+
+// ---------------------------------------------------------------------------------------------
+//  THE LENS.  alpha(p) is the deflection of a light ray crossing the cluster at p; the sky we
+//  see at p is really the sky at p - alpha(p).  Mass model (units: screen height):
+//    - a main dark-matter halo, an isothermal ellipsoid with a small core (analytic deflection, Kormann+94)
+//    - a smaller sub-cluster
+//    - ten member galaxies (cored isothermal spheres)
+//    - a little external shear from the surrounding large-scale structure
+//  Mirrored by alphaJS() in the script, which finds the hero's images for the annotations.
+// ---------------------------------------------------------------------------------------------
+const vec2 CB=vec2(.23,-.10);
+vec2 sie(vec2 d,float b,float q,float ang,float s){
+  float c=cos(ang), sn=sin(ang);
+  vec2 x=vec2(c*d.x+sn*d.y, -sn*d.x+c*d.y);
+  float f=sqrt(1.-q*q);
+  float psi=sqrt(q*q*(s*s+x.x*x.x)+x.y*x.y);
+  vec2 a=vec2(atan(f*x.x/(psi+s)), atanh(f*x.y/(psi+q*q*s)))*(b*q/f);
+  return vec2(c*a.x-sn*a.y, sn*a.x+c*a.y);
+}
+vec2 alpha(vec2 p){
+  vec2 a=sie(p,.205,.82,uPhi,.012);
+  a+=sie(p-CB,.095,.80,-.65,.016);
+  for(int i=0;i<10;i++){ vec2 d=p-uMem[i].xy; a+=uMem[i].z*d*inversesqrt(dot(d,d)+1.6e-5); }
+  a*=.5/sqrt(.25+dot(p,p));                                   // the halo is truncated, not infinite
+  a+=.035*vec2(.76484*p.x+.64422*p.y, .64422*p.x-.76484*p.y);  // shear, angle .35 rad
+  return a;
+}
+
+// ---------------------------------------------------------------------------------------------
+//  THE SKY BEHIND.  Procedural galaxies on a plane far behind the cluster: three layers of
+//  decreasing size. Surface brightness is conserved by lensing, so a stretched galaxy keeps its
+//  colour and its knots of star formation: it is simply drawn out into an arc.
+// ---------------------------------------------------------------------------------------------
+vec3 galLayer(vec2 s,float cs,float prob,float s0,float s1,float amp,float off,float knots){
+  vec2 id=floor(s/cs); vec3 acc=vec3(0.);
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+    vec2 c=id+vec2(float(i),float(j));
+    float h0=hash12(c+off); if(h0>prob) continue;
+    float h1=hash12(c+off+17.3), h2=hash12(c+off+41.9);
+    vec2 pos=(c+.2+.6*hash22(c+off+5.5))*cs; vec2 d=s-pos;
+    float a=mix(s0,s1,h1*h1);
+    if(dot(d,d)>a*a*70.) continue;
+    float ang=h2*3.14159265, ca=cos(ang), sa=sin(ang);
+    vec2 q=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y);
+    float ar=.3+.7*hash12(c+off+9.1);
+    float r=length(vec2(q.x,q.y/ar))/a;
+    float late=step(.38,hash12(c+off+7.7));                    // star-forming disc vs red elliptical
+    float disc=exp(-1.55*r);
+    float bul=.012*exp(-7.67*(pow(max(r,.06),.25)-1.));
+    vec3 cd=mix(vec3(.50,.72,1.),vec3(1.,.80,.55),hash12(c+off+2.2)*.75);
+    vec3 cb=vec3(1.,.74,.46);
+    vec3 v=mix(cb*(bul*2.4+.30*exp(-2.6*r)), cd*disc+cb*bul, late);
+    if(knots>.5 && late>.5 && r<3.4){
+      for(int k=0;k<3;k++){
+        vec2 kp=(hash22(c+off+float(k)*3.7)-.5)*vec2(2.8,2.8)*a*vec2(1.,ar);
+        vec2 kd=q-kp;
+        v+=vec3(.78,.92,1.)*(.55+.9*hash12(c+off+float(k)))*exp(-dot(kd,kd)/(a*a*.045));
+      }
+    }
+    acc+=v*amp*(.3+1.0*pow(hash12(c+off+8.8),2.));
+  }
+  return acc;
+}
+// the hero: one bright blue star-forming galaxy that the clock slowly drags behind the cluster
+vec3 hero(vec2 d){
+  float a=.0068, ca=cos(.9), sa=sin(.9);
+  vec2 q=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y); float ar=.52;
+  float r=length(vec2(q.x,q.y/ar))/a;
+  if(r>9.) return vec3(0.);
+  vec3 v=vec3(.60,.80,1.)*exp(-1.4*r)*1.5+vec3(1.,.78,.55)*.018*exp(-7.67*(pow(max(r,.06),.25)-1.));
+  for(int k=0;k<4;k++){
+    float fk=float(k);
+    vec2 kp=vec2(-2.3+1.55*fk, .35*sin(fk*2.3+.4))*a;
+    vec2 kd=q-kp;
+    v+=vec3(.85,.95,1.)*(.9+.5*sin(fk*5.1))*exp(-dot(kd,kd)/(a*a*.06));
+  }
+  return v;
+}
+
+// ---------------------------------------------------------------------------------------------
+//  THE CLUSTER ITSELF (in front of the lensed sky, so not bent)
+// ---------------------------------------------------------------------------------------------
+vec3 members(vec2 p){
+  vec3 acc=vec3(0.);
+  for(int i=0;i<10;i++){
+    vec4 m=uMem[i]; vec2 d=p-m.xy;
+    if(dot(d,d)>.1) continue;
+    float re=.003+.9*m.z, h=m.w;
+    float ang=h*3.14159265, ca=cos(ang), sa=sin(ang);
+    vec2 q=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y); q.y/=.68+.3*fract(h*7.3);
+    float r=length(q)/re;
+    if(r>14.) continue;
+    float I=exp(-7.67*(pow(max(r,.05),.25)-1.));
+    acc+=vec3(1.,.80,.58)*(.85+.3*fract(h*13.1))*I*.05*pow(m.z/.02,1.5);
+  }
+  return acc;
+}
+// hot gas (blue, as in X-ray maps) and the diffuse intracluster light
+vec3 gas(vec2 p){
+  float ca=cos(uPhi), sa=sin(uPhi);
+  vec2 q=vec2(ca*p.x+sa*p.y,-sa*p.x+ca*p.y); q.y/=.82;
+  float g=exp(-dot(q,q)/(2.*.17*.17))*.011;
+  float icl=exp(-length(q)/.06)*.03;
+  vec2 e=p-CB; float g2=exp(-dot(e,e)/(2.*.08*.08))*.008;
+  return vec3(.28,.46,1.)*(g+g2)+vec3(1.,.72,.45)*icl;
+}
+
+void main(){
+  vec2 fc=gl_FragCoord.xy;
+  vec2 p=(fc-.5*uRes)/uRes.y;
+  float px=1./uRes.y;
+
+  vec2 s=p-alpha(p)+uP;                                       // the lens equation: where this ray began
+  vec3 col=vec3(.00035,.00045,.0009);
+  col+=galLayer(s,.075,.55,.0035,.011,.45,3.1,1.);
+  col+=galLayer(s+31.7,.036,.50,.0014,.0042,.40,11.3,0.);
+  col+=galLayer(s+77.1,.018,.35,.0007,.0018,.30,23.7,0.);
+  col+=hero(s);
+  col+=gas(p);
+  col+=members(p);
+  col+=brightStars(p,px)*.9;
+
+  col=1.-exp(-col*1.5);
+  col=pow(col,vec3(1./2.2));
+  col*=1.-.30*smoothstep(.45,1.15,length(p*vec2(.9,1.)));
+  col+=(hash12(fc+fract(uTime)*57.)-.5)/255.;
+  fragColor=vec4(col,1.);
+}
+</script>
+
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const $ = id => document.getElementById(id);
+
+// =====================================================================
+//  TIMING.  The sky behind the cluster slides past slowly, and a bright hero galaxy is carried through
+//  the exact line of sight to the cluster twice per loop: an Einstein ring (or cross) forms, then
+//  dissolves into arcs. Every quantity is a pure function of the loop phase u, so it is seamless.
+//  One loop is 4 hours (PRODUCTION_LOOP_SECONDS) and every load starts at phase 0 (an alignment);
+//  add ?sync to lock the loop to the Unix epoch instead, so several displays stay in step.
+//  For development: add ?gen=dev (or press f) for a 5 minute loop, or ?loop=N seconds.
+// =====================================================================
+const PRODUCTION_LOOP_SECONDS = 4 * 3600;
+const DEV_LOOP_SECONDS = 300;
+const LOOP_LONG = PRODUCTION_LOOP_SECONDS;
+const LOOP_BASE = +qs.get('loop') > 0 ? +qs.get('loop') : DEV_LOOP_SECONDS;
+let genLong = !(/^(dev|short|5m)$/.test(qs.get('gen') || '') || +qs.get('loop') > 0);
+let LOOP = genLong ? LOOP_LONG : LOOP_BASE;
+const nowS = () => Date.now() / 1000;
+const tk = { u0: 0, w0: (genLong && qs.has('sync')) ? 0 : nowS(), rate: 1, frozen: null };
+if (qs.has('t')) tk.frozen = +qs.get('t') || 0;
+const total = () => tk.frozen !== null ? tk.frozen : tk.u0 + (nowS() - tk.w0) * tk.rate / LOOP;
+const setTotal = v => { tk.u0 = v; tk.w0 = nowS(); if (tk.frozen !== null) tk.frozen = v; };
+
+// =====================================================================
+//  THE LENS, in JS.  Same model as alpha() in the shader. Used to solve the lens equation for the
+//  hero galaxy, so its images can be marked and their magnifications read off.
+// =====================================================================
+function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const CB = [.23, -.10];
+const MEM = [[0, 0, .030, .37], [CB[0], CB[1], .020, .61]];
+{ const r = rng(11);
+  while (MEM.length < 10) {
+    const a = r() * TAU, rad = .08 + .36 * Math.sqrt(r()), x = Math.cos(a) * rad * 1.15, y = Math.sin(a) * rad * .8;
+    if (MEM.every(m => Math.hypot(m[0] - x, m[1] - y) > .06)) MEM.push([x, y, .009 + .011 * r() * r(), r()]);
+  }
+}
+const MEMF = new Float32Array(MEM.flat());
+function sieJS(dx, dy, b, q, ang, s) {
+  const c = Math.cos(ang), sn = Math.sin(ang), x = c * dx + sn * dy, y = -sn * dx + c * dy, f = Math.sqrt(1 - q * q);
+  const psi = Math.sqrt(q * q * (s * s + x * x) + y * y), k = b * q / f;
+  const ax = k * Math.atan(f * x / (psi + s)), ay = k * Math.atanh(f * y / (psi + q * q * s));
+  return [c * ax - sn * ay, sn * ax + c * ay];
+}
+function alphaJS(x, y, phi) {
+  let [ax, ay] = sieJS(x, y, .205, .82, phi, .012);
+  const [bx, by] = sieJS(x - CB[0], y - CB[1], .095, .80, -.65, .016); ax += bx; ay += by;
+  for (let i = 0; i < 10; i++) { const m = MEM[i], dx = x - m[0], dy = y - m[1], k = m[2] / Math.sqrt(dx * dx + dy * dy + 1.6e-5); ax += k * dx; ay += k * dy; }
+  const t = .5 / Math.sqrt(.25 + x * x + y * y); ax *= t; ay *= t;
+  return [ax + .035 * (.76484 * x + .64422 * y), ay + .035 * (.64422 * x - .76484 * y)];
+}
+// The loop phase is warped before it moves the sky, so the sky lingers at each alignment and crosses the
+// gap between them quickly. The warp h(u) = u - DWELL sin(4 pi u)/(4 pi) keeps the alignments exactly at
+// u = 0 and u = 1/2 and is monotonic and periodic, so nothing jumps. DWELL = 0 is the old steady sweep;
+// near 1 the source hangs in the ring for almost half the loop.
+const DWELL = .95;
+const warp = u => { const f = u - Math.floor(u); return Math.floor(u) + f - DWELL * Math.sin(TAU * 2 * f) / (TAU * 2); };
+// phase -> where the sky sits relative to the lens axis, and the orientation of the main halo
+const EA = .35, EX = Math.cos(EA), EY = Math.sin(EA);
+function skyOffset(u) {
+  const h = warp(u), a = .30 * Math.sin(TAU * h), b = .055 * Math.sin(3 * TAU * h);
+  return [EX * a - EY * b, EY * a + EX * b];
+}
+const haloAngle = u => .42 + .06 * Math.sin(TAU * warp(u));
+
+// Solve  theta - alpha(theta) = beta  for the hero (it sits at the origin of the sky: beta = -P).
+function findImages(bx, by, phi) {
+  const N = 90, R = .62, st = 2 * R / N, n = N + 1, g = new Float32Array(n * n), gx = new Float32Array(n * n), gy = new Float32Array(n * n);
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+    const x = -R + i * st, y = -R + j * st, a = alphaJS(x, y, phi), ex = x - a[0] - bx, ey = y - a[1] - by;
+    gx[j * n + i] = ex; gy[j * n + i] = ey; g[j * n + i] = ex * ex + ey * ey;
+  }
+  // a grid triangle holds an image when its corners, mapped to the source plane, enclose the source
+  const cr = (p, q) => gx[p] * gy[q] - gy[p] * gx[q];
+  const encloses = (p, q, r) => { const d1 = cr(p, q), d2 = cr(q, r), d3 = cr(r, p); return (d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0); };
+  const seeds = [], out = [];
+  for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
+    const c = j * n + i, v = g[c]; let min = true;
+    for (let dj = -1; dj <= 1 && min; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && g[c + dj * n + di] <= v) { min = false; break; }
+    if (min && v <= (3 * st) * (3 * st)) seeds.push([-R + i * st, -R + j * st]);
+    if (encloses(c, c + 1, c + n + 1) || encloses(c, c + n + 1, c + n)) seeds.push([-R + (i + .5) * st, -R + (j + .5) * st]);
+  }
+  for (let [x, y] of seeds) {
+    let ok = false;
+    for (let it = 0; it < 12; it++) {
+      const h = 1e-4, a = alphaJS(x, y, phi), ax = alphaJS(x + h, y, phi), ay = alphaJS(x, y + h, phi);
+      const fx = x - a[0] - bx, fy = y - a[1] - by;
+      if (fx * fx + fy * fy < 1e-12) { ok = true; break; }
+      const j11 = 1 - (ax[0] - a[0]) / h, j12 = -(ay[0] - a[0]) / h, j21 = -(ax[1] - a[1]) / h, j22 = 1 - (ay[1] - a[1]) / h;
+      const det = j11 * j22 - j12 * j21; if (Math.abs(det) < 1e-9) break;
+      let dx = (j22 * fx - j12 * fy) / det, dy = (-j21 * fx + j11 * fy) / det; const dl = Math.hypot(dx, dy); if (dl > .02) { dx *= .02 / dl; dy *= .02 / dl; }
+      x -= dx; y -= dy;
+    }
+    if (!ok) { const a = alphaJS(x, y, phi), fx = x - a[0] - bx, fy = y - a[1] - by; ok = fx * fx + fy * fy < 1e-9; }
+    if (!ok || Math.hypot(x, y) > R) continue;
+    if (out.some(o => Math.hypot(o.x - x, o.y - y) < .008)) continue;
+    const h = 1e-4, a = alphaJS(x, y, phi), ax = alphaJS(x + h, y, phi), ay = alphaJS(x, y + h, phi);
+    const det = (1 - (ax[0] - a[0]) / h) * (1 - (ay[1] - a[1]) / h) - (-(ay[0] - a[0]) / h) * (-(ax[1] - a[1]) / h);
+    const mu = 1 / det;
+    if (Math.abs(mu) > .3) out.push({ x, y, mu });
+  }
+  return out.sort((p, q) => Math.abs(q.mu) - Math.abs(p.mu));
+}
+// Tangential critical curve: where the magnification diverges. Scan inward along rays until det(J) turns negative.
+function criticalCurve(phi, n = 90) {
+  const pts = [], h = 1e-4;
+  for (let k = 0; k < n; k++) {
+    const a = k / n * TAU, ca = Math.cos(a), sa = Math.sin(a); let r = .68, found = null, prev = null;
+    for (; r > .06; r -= .006) {
+      const x = ca * r, y = sa * r, A = alphaJS(x, y, phi), Ax = alphaJS(x + h, y, phi), Ay = alphaJS(x, y + h, phi);
+      const det = (1 - (Ax[0] - A[0]) / h) * (1 - (Ay[1] - A[1]) / h) - ((Ay[0] - A[0]) / h) * ((Ax[1] - A[1]) / h);
+      if (det <= 0) { found = prev === null ? r : r - .006 * det / (prev - det); break; }
+      prev = det;
+    }
+    if (found) pts.push([ca * found, sa * found]);
+  }
+  return pts;
+}
+
+// =====================================================================
+//  CANVAS / GL SETUP
+// =====================================================================
+const glc = $('gl'), cv = $('ov'), ctx = cv.getContext('2d');
+let gl = null, uni = {}, W = 0, H = 0, DPR = 1, U = 1, glScale = 1;
+function initGL() {
+  gl = glc.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power' });
+  if (!gl) { $('nogl').style.display = 'flex'; return false; }
+  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  try {
+    const vs = sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}');
+    const fs = sh(gl.FRAGMENT_SHADER, $('fs').textContent.replace(/^\s+/, ''));
+    const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    ['uRes', 'uTime', 'uP', 'uPhi', 'uMem'].forEach(n => uni[n] = gl.getUniformLocation(pr, n));
+    gl.uniform4fv(uni.uMem, MEMF);
+    gl.bindVertexArray(gl.createVertexArray());
+  } catch (e) { console.error(e); $('nogl').textContent = 'SHADER ERROR — SEE CONSOLE'; $('nogl').style.display = 'flex'; return false; }
+  return true;
+}
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); U = clamp(H / 1080, .6, 2.6);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  glScale = Math.min(1, Math.sqrt(4.2e6 / (W * H * DPR * DPR)));
+  glc.width = Math.round(W * DPR * glScale); glc.height = Math.round(H * DPR * glScale);
+  if (gl) { gl.viewport(0, 0, glc.width, glc.height); gl.uniform4fv(uni.uMem, MEMF); }
+}
+
+// =====================================================================
+//  OVERLAY: clock dial and hands, critical curve, images of the hero, scale bar
+// =====================================================================
+const FOV_ARCSEC = 140;                    // height of the picture on the sky
+const ARCSEC_KPC = 5.3;                    // proper scale at the cluster's redshift (flat ΛCDM, H0 70, Ωm 0.3)
+const sxOf = x => W / 2 + x * H, syOf = y => H / 2 - y * H;
+let images = [], crit = [], showCrit = qs.has('crit');
+
+function polygon(pts, color, shadow) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = color; if (shadow) { ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = shadow * DPR; }
+  ctx.fill(); ctx.shadowBlur = 0;
+}
+function hand(cx, cy, ang, len, wBase, wTip, tail, color) {
+  const dx = Math.sin(ang), dy = -Math.cos(ang), nx = -dy, ny = dx;
+  polygon([[cx - tail * dx + wBase * nx, cy - tail * dy + wBase * ny], [cx + len * dx + wTip * nx, cy + len * dy + wTip * ny],
+           [cx + len * dx - wTip * nx, cy + len * dy - wTip * ny], [cx - tail * dx - wBase * nx, cy - tail * dy - wBase * ny]], color, 5 * U);
+}
+function drawDial(cx, cy, R) {
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 4 * DPR;
+  ctx.strokeStyle = 'rgba(244,238,226,.30)'; ctx.lineWidth = U;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+  for (let i = 0; i < 60; i++) {
+    const a = i * TAU / 60, major = i % 5 === 0, len = major ? .026 : .011, s = Math.sin(a), c = -Math.cos(a);
+    ctx.strokeStyle = major ? 'rgba(244,238,226,.9)' : 'rgba(244,238,226,.34)'; ctx.lineWidth = (major ? 1.5 : .8) * U;
+    ctx.beginPath(); ctx.moveTo(cx + s * R, cy + c * R); ctx.lineTo(cx + s * R * (1 - len), cy + c * R * (1 - len)); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(244,238,226,.62)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `200 ${Math.max(12, 1.9 * Math.min(W, H) / 100)}px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif`;
+  for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; ctx.fillText(i, cx + Math.sin(a) * R * .93, cy - Math.cos(a) * R * .93); }
+}
+function drawScaleBar() {
+  const len = 10 / FOV_ARCSEC * H, x1 = W - W * .046, x0 = x1 - len, y = (devOn ? devEl.offsetTop + devEl.offsetHeight : H * .054) + 6 * U;
+  ctx.strokeStyle = 'rgba(238,242,250,.8)'; ctx.lineWidth = 1.2 * U; ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 4 * DPR;
+  ctx.beginPath(); ctx.moveTo(x0, y - 4 * U); ctx.lineTo(x0, y + 4 * U); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.moveTo(x1, y - 4 * U); ctx.lineTo(x1, y + 4 * U); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(214,224,244,.62)'; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  ctx.font = `500 ${Math.max(9, H * .0098)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '2.5px';
+  ctx.fillText(`10″  ·  ${(10 * ARCSEC_KPC).toFixed(0)} kpc`, x1, y + 8 * U);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+function drawOverlay(d, ms) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+  const cx = sxOf(0), cy = syOf(0), R = Math.min(.44 * H, .47 * W / 2);
+
+  // critical curve: the line on which a source would be magnified without limit
+  if (showCrit && crit.length > 8) {
+    ctx.save(); ctx.strokeStyle = 'rgba(150,200,255,.30)'; ctx.lineWidth = U; ctx.setLineDash([2 * U, 5 * U]);
+    ctx.beginPath(); crit.forEach(([x, y], i) => i ? ctx.lineTo(sxOf(x), syOf(y)) : ctx.moveTo(sxOf(x), syOf(y))); ctx.closePath(); ctx.stroke(); ctx.restore();
+  }
+  // the hero's images
+  const fs = Math.max(9, H * .0092);
+  ctx.font = `500 ${fs}px -apple-system, "SF Pro Text", sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+  images.forEach((im, i) => {
+    const x = sxOf(im.x), y = syOf(im.y), s = 11 * U, g = 4 * U;
+    ctx.strokeStyle = 'rgba(190,226,255,.75)'; ctx.lineWidth = U;
+    ctx.beginPath();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.moveTo(x + sx * s, y + sy * (s - g * 2.4)); ctx.lineTo(x + sx * s, y + sy * s); ctx.lineTo(x + sx * (s - g * 2.4), y + sy * s); }
+    ctx.stroke();
+    ctx.shadowColor = 'rgba(0,0,0,.95)'; ctx.shadowBlur = 4 * DPR; ctx.fillStyle = 'rgba(214,230,255,.85)';
+    const m = Math.abs(im.mu);
+    ctx.fillText(`${'ABCDEFGHIJ'[i]}  ×${m < 10 ? m.toFixed(1) : m.toFixed(0)}${im.mu < 0 ? '  ↺' : ''}`, x + s + 5 * U, y - s + fs * .4);
+    ctx.shadowBlur = 0;
+  });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  // the sub-cluster
+  { const x = sxOf(CB[0]), y = syOf(CB[1]), lx = x + .035 * H, ly = y + .06 * H;
+    ctx.strokeStyle = 'rgba(214,224,244,.3)'; ctx.lineWidth = U; ctx.beginPath(); ctx.moveTo(x + 5 * U, y + 5 * U); ctx.lineTo(lx, ly); ctx.lineTo(lx + 22 * U, ly); ctx.stroke();
+    ctx.fillStyle = 'rgba(214,224,244,.5)'; ctx.font = `500 ${Math.max(8, H * .0082)}px -apple-system, "SF Pro Text", sans-serif`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '2.5px'; ctx.textAlign = 'left'; ctx.fillText('SUB-CLUSTER', lx + 26 * U, ly + 3 * U); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; }
+
+  drawScaleBar();
+  drawDial(cx, cy, R);
+
+  // hands: thin, borderless, with the second hand stepping like a mechanical movement
+  const se = d.getSeconds() + d.getMilliseconds() / 1000, mf = d.getMinutes() + se / 60, hf = (d.getHours() % 12) + mf / 60;
+  hand(cx, cy, hf * TAU / 12, R * .60, 2.7 * U, .8 * U, R * .05, '#f3ede2');
+  hand(cx, cy, mf * TAU / 60, R * .90, 1.9 * U, .55 * U, R * .06, '#f3ede2');
+  const sf = se % 1, tick = 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  hand(cx, cy, ((Math.floor(se) - 1) * 6 + tick) * Math.PI / 180, R * .97, 1.0 * U, .8 * U, R * .09, '#ffa24a');
+  ctx.strokeStyle = 'rgba(243,237,226,.9)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(cx, cy, 4.2 * U, 0, TAU); ctx.stroke();
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+const nf = (v, d = 0) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtHMS = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+let lastHud = '', lastSec = -1, einstein = 0;
+function updateHud(u, P, phi) {
+  const bx = -P[0], by = -P[1], off = Math.hypot(bx, by);
+  const peak = images.length ? Math.max(...images.map(i => Math.abs(i.mu))) : 0;
+  const untilS = ((Math.ceil(u * 2 - 1e-9) / 2 - u) * LOOP) / (tk.frozen !== null ? 1 : tk.rate);
+  crit = criticalCurve(phi);
+  einstein = crit.length ? crit.reduce((s, p) => s + Math.hypot(p[0], p[1]), 0) / crit.length : 0;
+  const rows = [
+    ['LENS', 'GALAXY CLUSTER · z 0.39'],
+    ['EINSTEIN RADIUS', (einstein * FOV_ARCSEC).toFixed(1) + '″'],
+    ['HERO SOURCE', 'z 2.31'],
+    ['SOURCE OFFSET', einstein ? (off / einstein).toFixed(2) + ' θE' : '—'],
+    ['IMAGES', String(images.length)],
+    ['PEAK MAGNIFICATION', peak ? '×' + (peak < 10 ? peak.toFixed(1) : nf(peak)) : '—'],
+    ['NEXT ALIGNMENT', tk.frozen !== null ? 'PAUSED' : fmtHMS(untilS)],
+  ];
+  const html = rows.map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v">${r[1]}</span></div>`).join('');
+  if (html !== lastHud) { dataEl.innerHTML = html; lastHud = html; }
+}
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+// the loop bar. The whole line is one loop (left to right); the bright part is how much of it has passed,
+// and the white tick is now. The two marks are the alignments, when the hero galaxy sits behind the cluster centre
+// and the Einstein ring forms. Between them the ring dissolves into arcs and reforms.
+const tl = $('tl');
+const tlDone = document.createElement('div'); tlDone.className = 'done'; tl.appendChild(tlDone);
+for (const f of [0, .5]) {
+  const e = document.createElement('div'); e.className = 'ev'; e.style.left = f * 100 + '%'; tl.appendChild(e);
+  const l = document.createElement('div'); l.className = 'evl ' + (f === 0 ? 'l' : ''); l.textContent = 'EINSTEIN RING'; l.style.left = f * 100 + '%'; tl.appendChild(l);
+}
+const tlMk = document.createElement('div'); tlMk.className = 'mk'; tl.appendChild(tlMk);
+const tlCap = $('tlcap');
+function setCaption() { tlCap.textContent = (LOOP >= 3600 ? `ONE LOOP · ${LOOP / 3600} HOURS` : LOOP >= 60 ? `ONE LOOP · ${LOOP / 60} MINUTES` : `ONE LOOP · ${LOOP} SECONDS`) + ' · DRAG TO SCRUB'; }
+setCaption();
+// The bar is a slider. Click or drag anywhere on it to move through the loop; within 2% of an alignment it snaps
+// onto the Einstein ring, so the ring is easy to land on exactly. The integer part of the loop (the alignment count)
+// is kept, so scrubbing never changes which generation you are in.
+const tlHit = document.createElement('div'); tlHit.className = 'hit'; tl.appendChild(tlHit);
+const SNAP = .02;
+function seekTo(clientX) {
+  const r = tl.getBoundingClientRect();
+  let f = clamp((clientX - r.left) / r.width);
+  for (const a of [0, .5, 1]) if (Math.abs(f - a) < SNAP) f = a;
+  setTotal(Math.floor(total()) + f);
+  toast(f === 0 || f === .5 || f === 1 ? 'EINSTEIN RING' : 'LOOP · ' + Math.round(f * 100) + '%');
+}
+let scrubbing = false;
+tlHit.addEventListener('pointerdown', e => {
+  scrubbing = true; try { tlHit.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events have no pointer to capture */ }
+  seekTo(e.clientX); e.preventDefault();
+});
+tlHit.addEventListener('pointermove', e => { if (scrubbing) seekTo(e.clientX); });
+const endScrub = () => { scrubbing = false; };
+tlHit.addEventListener('pointerup', endScrub); tlHit.addEventListener('pointercancel', endScrub);
+
+// =====================================================================
+//  LOOP
+// =====================================================================
+let last = 0, fpsAvg = 30, devOn = qs.has('dev'), toastT = 0, frameN = 0;
+function toast(m) { const e = $('toast'); e.textContent = m; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { e.style.opacity = 0; }, 2000); }
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / 30 - 2) return;
+  const dt = ts - last; last = ts; if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
+  const t = ts / 1000, tot = total(), u = ((tot % 1) + 1) % 1, d = new Date();
+  const P = skyOffset(u), phi = haloAngle(u);
+  images = findImages(-P[0], -P[1], phi);
+  if ((frameN++ & 7) === 0) updateHud(u, P, phi);
+  tlDone.style.width = u * 100 + '%'; tlMk.style.left = u * 100 + '%';
+  drawOverlay(d, Date.now());
+  updateClock(d);
+  if (gl) {
+    gl.uniform2f(uni.uRes, glc.width, glc.height); gl.uniform1f(uni.uTime, t); gl.uniform2f(uni.uP, P[0], P[1]); gl.uniform1f(uni.uPhi, phi);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  if (devOn) devEl.innerHTML = `phase ${u.toFixed(4)} · loop ${LOOP >= 3600 ? (LOOP / 3600) + ' h' : LOOP + ' s'}${tk.frozen !== null ? ' · PAUSED' : ''}<br>${fpsAvg.toFixed(0)} fps · ${glc.width}×${glc.height}<br>space pause · ←/→ scrub (shift: bigger) · [ ] speed · a ring · c curve · f 4 h/5 min · r reset · d hide`;
+}
+function toggleGen() {
+  const v = total(); genLong = !genLong; LOOP = genLong ? LOOP_LONG : LOOP_BASE; setTotal(v); setCaption();
+  toast(genLong ? 'ONE LOOP · 4 HOURS' : 'ONE LOOP · ' + (LOOP_BASE >= 60 ? LOOP_BASE / 60 + ' MINUTES' : LOOP_BASE + ' SECONDS'));
+}
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'd') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+  else if (k === 'f' || k === 'F') toggleGen();
+  else if (k === 'c' || k === 'C') { showCrit = !showCrit; toast(showCrit ? 'CRITICAL CURVE' : 'CURVE HIDDEN'); }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setTotal(v); } else tk.frozen = total(); toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === 'ArrowRight' || k === 'ArrowLeft') setTotal(total() + (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? .1 : .01));
+  else if (k === '[' || k === ']') { const v = total(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 64, 4096); setTotal(v); toast('×' + nf(tk.rate, tk.rate < 1 ? 3 : 0)); }
+  else if (k === 'a' || k === 'A') { setTotal(Math.floor(total() * 2 + .5) / 2 - .012); toast('JUST BEFORE ALIGNMENT'); }
+  else if (k === 'r' || k === 'R') { tk.rate = 1; if (tk.frozen !== null) { tk.frozen = null; } setTotal((genLong && qs.has('sync')) ? nowS() / LOOP : 0); toast('RESET'); }
+});
+if (devOn) devEl.style.display = 'block';
+
+const ok = initGL();
+resize();
+addEventListener('resize', resize);
+glc.addEventListener('webglcontextlost', e => e.preventDefault());
+glc.addEventListener('webglcontextrestored', () => { initGL(); resize(); });
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

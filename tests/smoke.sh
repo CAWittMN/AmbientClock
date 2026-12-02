@@ -7,6 +7,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/collections"
 cp -R "$ROOT/collections/retro-futurist" "$TMP/collections/"
 cp -R "$ROOT/collections/quiet-worlds" "$TMP/collections/"
+cp -R "$ROOT/collections/space-and-time" "$TMP/collections/"
 cp "$ROOT/welcome.html" "$TMP/index.html"
 CMD="$ROOT/bin/clock"
 export AMBIENT_CLOCK_DIR="$TMP"
@@ -14,15 +15,45 @@ export CLOCK_SKIP_RELOAD=1
 
 for id in synthwave metropolis metropolis-abyssal chronotron chronotron-fallout \
           starliner starliner-derelict blackhole blackhole-v2 \
-          forest nebula alpine ocean aurora rain; do
+          forest nebula alpine ocean aurora rain \
+          supernova solar-system lensing kerr pulsars light-cone gravity-clocks constant-light quasar \
+          half-life entropy foucault gravitational-waves; do
   "$CMD" use "$id" >/dev/null
   "$CMD" current | grep -F "[$id]" >/dev/null || { echo "FAIL: $id" >&2; exit 1; }
 done
 printf '2\n4\n' | "$CMD" switch >/dev/null
 "$CMD" current | grep -F '[ocean]' >/dev/null
+printf '3\n1\n' | "$CMD" switch >/dev/null
+"$CMD" current | grep -F '[supernova]' >/dev/null || { echo 'FAIL: collection 3 menu' >&2; exit 1; }
+"$CMD" use stellar-cycle >/dev/null
+"$CMD" current | grep -F '[supernova]' >/dev/null || { echo 'FAIL: supernova alias' >&2; exit 1; }
+"$CMD" use orrery >/dev/null
+"$CMD" current | grep -F '[solar-system]' >/dev/null || { echo 'FAIL: solar-system alias' >&2; exit 1; }
+"$CMD" use einstein >/dev/null
+"$CMD" current | grep -F '[lensing]' >/dev/null || { echo 'FAIL: lensing alias' >&2; exit 1; }
+"$CMD" use interstellar >/dev/null
+"$CMD" current | grep -F '[kerr]' >/dev/null || { echo 'FAIL: kerr alias' >&2; exit 1; }
+"$CMD" use voyager >/dev/null
+"$CMD" current | grep -F '[pulsars]' >/dev/null || { echo 'FAIL: pulsars alias' >&2; exit 1; }
+"$CMD" use look-back >/dev/null
+"$CMD" current | grep -F '[light-cone]' >/dev/null || { echo 'FAIL: light-cone alias' >&2; exit 1; }
+"$CMD" use gps >/dev/null
+"$CMD" current | grep -F '[gravity-clocks]' >/dev/null || { echo 'FAIL: gravity-clocks alias' >&2; exit 1; }
+"$CMD" use relativity >/dev/null
+"$CMD" current | grep -F '[constant-light]' >/dev/null || { echo 'FAIL: constant-light alias' >&2; exit 1; }
+"$CMD" use blazar >/dev/null
+"$CMD" current | grep -F '[quasar]' >/dev/null || { echo 'FAIL: quasar alias' >&2; exit 1; }
+"$CMD" use halflife >/dev/null
+"$CMD" current | grep -F '[half-life]' >/dev/null || { echo 'FAIL: half-life alias' >&2; exit 1; }
+"$CMD" use arrow-of-time >/dev/null
+"$CMD" current | grep -F '[entropy]' >/dev/null || { echo 'FAIL: entropy alias' >&2; exit 1; }
+"$CMD" use pendulum >/dev/null
+"$CMD" current | grep -F '[foucault]' >/dev/null || { echo 'FAIL: foucault alias' >&2; exit 1; }
+"$CMD" use inspiral >/dev/null
+"$CMD" current | grep -F '[gravitational-waves]' >/dev/null || { echo 'FAIL: inspiral alias' >&2; exit 1; }
 "$CMD" use bioshock >/dev/null
 "$CMD" current | grep -F '[metropolis-abyssal]' >/dev/null
-printf 'PASS: 15 clock selections, two-stage menu, alias and current detection.\n'
+printf 'PASS: 28 clock selections, three-collection menu, aliases and current detection.\n'
 
 # Local origin/main: skip-worktree hides the wallpaper, and update puts it back.
 ORIGIN="$(mktemp -d "${TMPDIR:-/tmp}/ambient-clock-origin.XXXXXX")"
@@ -31,6 +62,7 @@ trap 'rm -rf "$TMP" "$ORIGIN" "$CLONE"' EXIT
 mkdir -p "$ORIGIN/collections" "$ORIGIN/bin"
 cp -R "$ROOT/collections/retro-futurist" "$ORIGIN/collections/"
 cp -R "$ROOT/collections/quiet-worlds" "$ORIGIN/collections/"
+cp -R "$ROOT/collections/space-and-time" "$ORIGIN/collections/"
 cp "$ROOT/.gitignore" "$ORIGIN/.gitignore"
 cp "$ROOT/bin/clock" "$ORIGIN/bin/clock"
 cp "$ROOT/install.sh" "$ORIGIN/install.sh"

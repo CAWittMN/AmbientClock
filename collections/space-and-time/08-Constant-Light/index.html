@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Constant Light — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.16em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.2em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.06em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:4.6vmin}
+/* the speed bar: how fast you are moving, against the speed of light */
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .lab{position:absolute;top:1.15vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .you{position:absolute;top:-8px;width:1px;height:17px;background:#ffb25c}
+#tl .lt{position:absolute;top:-8px;width:1px;height:17px;background:#ffffff}
+#tl .mkl{position:absolute;bottom:1.7vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.28em;white-space:nowrap;text-shadow:0 0 4px #000}
+/* the controls: hold an arrow to speed up in that direction, ■ to slow to rest */
+#pad{right:50%;bottom:calc(5.2vh + 2.6vmin);transform:translateX(50%);pointer-events:auto;display:grid;grid-template-columns:repeat(3,4.6vmin);grid-template-rows:repeat(3,4.6vmin);gap:.7vmin;text-shadow:none}
+#pad button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid rgba(214,224,244,.28);border-radius:.9vmin;background:rgba(14,22,40,.55);color:var(--ink);font-size:max(11px,1.6vmin);cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;transition:background .12s,border-color .12s}
+#pad button:hover{border-color:rgba(214,224,244,.6)}
+#pad button.on{background:rgba(255,178,92,.28);border-color:#ffb25c}
+#pad .up{grid-column:2;grid-row:1}#pad .left{grid-column:1;grid-row:2}#pad .stop{grid-column:2;grid-row:2;font-size:max(9px,1.1vmin)}#pad .right{grid-column:3;grid-row:2}#pad .down{grid-column:2;grid-row:3}
+#padnote{right:50%;bottom:calc(5.2vh + 2.6vmin + 16vmin);transform:translateX(50%);font-size:max(8px,.78vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-align:center}
+#mode{all:unset;position:absolute;z-index:2;left:4.6vw;top:calc(5.4vh + 11.5vmin);pointer-events:auto;font-size:max(9px,.92vmin);letter-spacing:.3em;color:var(--dim);cursor:pointer;border-bottom:1px solid var(--hair);padding-bottom:.4vmin;text-shadow:0 0 4px #000}
+#mode:hover{color:var(--ink)}
+/* the view selector: whose eyes you are looking through */
+#view{left:4.6vw;top:calc(5.4vh + 15.6vmin);pointer-events:auto;display:flex;align-items:center;gap:1.1vmin;font-size:max(9px,.92vmin);letter-spacing:.3em;color:var(--dim);text-shadow:0 0 4px #000}
+#view button{all:unset;box-sizing:border-box;width:3.1vmin;height:3.1vmin;display:flex;align-items:center;justify-content:center;border:1px solid rgba(214,224,244,.28);border-radius:.8vmin;background:rgba(14,22,40,.55);color:var(--ink);font-size:max(12px,1.6vmin);line-height:1;cursor:pointer;user-select:none;-webkit-user-select:none;transition:border-color .12s,background .12s;text-shadow:none}
+#view button:hover{border-color:rgba(214,224,244,.6)}
+#view .vn{min-width:15vmin;text-align:center;white-space:nowrap}
+#view .vn b{font-weight:500;color:var(--ink);letter-spacing:.16em}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Constant Light</h1>
+  <p>However fast you move, light still passes you at c</p>
+</div>
+<button class="hud xtra" id="mode" type="button">LORENTZ · RELATIVITY</button>
+<div class="hud xtra" id="view"><button id="vprev" type="button" aria-label="Previous view">‹</button><span class="vn" id="vname">VIEW · <b>YOU</b></span><button id="vnext" type="button" aria-label="Next view">›</button></div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div id="tl" class="xtra"></div>
+<div class="hud xtra" id="padnote">HOLD AN ARROW TO SPEED UP · ■ TO COME TO REST</div>
+<div class="hud xtra" id="pad">
+  <button class="up" data-d="up" type="button">▲</button>
+  <button class="left" data-d="left" type="button">◀</button>
+  <button class="stop" id="stop" type="button">■</button>
+  <button class="right" data-d="right" type="button">▶</button>
+  <button class="down" data-d="down" type="button">▼</button>
+</div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+const fmtInt = n => Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const len = a => Math.hypot(a[0], a[1]);
+function rngf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// =====================================================================
+//  THE SETTING. Everything is in pixels and seconds. The speed of light on this screen is C px/s, fixed.
+//  The LAB is the scene's rest frame: the emitters are at rest or drifting in it. YOU start at rest in it, at the
+//  middle of the screen, and the arrow keys change your velocity (your frame), not the picture.
+// =====================================================================
+const W0 = innerWidth, H0 = innerHeight;
+const C = 0.22 * H0;                                     // the speed of light, px per second (never changes)
+const BX = 0.46 * W0, BY = 0.46 * H0;                    // the box the emitters bounce around in, lab frame
+const TL = 1.3 * Math.hypot(W0, H0) / C + 1.5;           // how long light is followed back in time (seconds)
+const ACC = .35;                                         // your proper acceleration when you push, in units of c per second
+const ANG_N = 36;                                        // photons per emission event, emitted evenly in the emitter's own frame
+
+let mode = qs.get('mode') === 'g' ? 'G' : 'L';           // L: Lorentz (relativity), G: Galilean (light adds your speed)
+let vel = [0, 0], Xo = [0, 0], Tn = 0, tauObs = 0;       // your velocity in the lab, your position, lab time, your own clock
+let held = null, stopping = false, focusI = 0;
+// Perspectives. YOU are always the centre of the screen; what changes is the spot you share.
+//   free: you steer.   fly: a smooth path carries you to the chosen spot.   ride: you stay with an emitter.
+// 0 is the LAB, a fixed spot at the middle of the lab, at rest in it (where you begin); 1..n are the emitters.
+const view = { mode: 'free', p: 0, fl: null };
+const lab = { n: 'LAB', segs: null };
+
+const EM_DEF = [
+  { n: 'ALPHA', col: [190, 226, 255], T0: 1.1 },
+  { n: 'BETA', col: [255, 206, 140], T0: 1.6 },
+  { n: 'GAMMA', col: [255, 150, 120], T0: .9 },
+  { n: 'DELTA', col: [170, 255, 215], T0: 1.9 },
+  { n: 'EPSILON', col: [220, 200, 255], T0: 1.3 },
+  { n: 'ZETA', col: [255, 236, 180], T0: 2.3 },
+];
+const REST = Array.from({ length: ANG_N }, (_, j) => { const a = (j + .5) * TAU / ANG_N; return [Math.cos(a), Math.sin(a)]; });
+const seedRnd = rngf(91);
+const gammaOf = v => { const b = len(v) / C; return 1 / Math.sqrt(1 - Math.min(b * b, .999999)); };
+
+// Lorentz-composed velocity: a body moving at w relative to a frame moving at u (in the lab), seen in the lab.
+// Galilean: plain addition. Used both for boosting you and for photons leaving a moving emitter.
+function addVel(u, w) {
+  if (mode === 'G') return [u[0] + w[0], u[1] + w[1]];
+  const b2 = dot(u, u);
+  if (b2 < 1e-18) return [w[0], w[1]];
+  const g = gammaOf(u), uw = dot(u, w), par = uw / b2;
+  const wp = [par * u[0], par * u[1]], wq = [w[0] - wp[0], w[1] - wp[1]];
+  const den = 1 + uw / (C * C);
+  return [(u[0] + wp[0] + wq[0] / g) / den, (u[1] + wp[1] + wq[1] / g) / den];
+}
+
+// The lab position and time of a body that leaves each emitter's worldline. An emitter's worldline is a straight
+// line in the lab, broken where it bounces off the box. A segment is one such straight run.
+function exitTime(xs, u) {
+  let t = Infinity;
+  if (u[0] > 1e-9) t = Math.min(t, (BX - xs[0]) / u[0]); else if (u[0] < -1e-9) t = Math.min(t, (-BX - xs[0]) / u[0]);
+  if (u[1] > 1e-9) t = Math.min(t, (BY - xs[1]) / u[1]); else if (u[1] < -1e-9) t = Math.min(t, (-BY - xs[1]) / u[1]);
+  return Math.max(Math.min(t, 1e6), 1e-3);
+}
+function makeSeg(Ts, xs, u, tau0) {
+  const dt = exitTime(xs, u), g = gammaOf(u);
+  return { Ts, Te: Ts + dt, xs, u, tau0, tauE: tau0 + dt / g, g };
+}
+function nextSeg(s) {
+  const xe = [s.xs[0] + s.u[0] * (s.Te - s.Ts), s.xs[1] + s.u[1] * (s.Te - s.Ts)];
+  const tx = s.u[0] > 1e-9 ? (BX - s.xs[0]) / s.u[0] : s.u[0] < -1e-9 ? (-BX - s.xs[0]) / s.u[0] : Infinity;
+  const ty = s.u[1] > 1e-9 ? (BY - s.xs[1]) / s.u[1] : s.u[1] < -1e-9 ? (-BY - s.xs[1]) / s.u[1] : Infinity;
+  const u = [s.u[0], s.u[1]];
+  if (tx <= ty) u[0] = -u[0]; else u[1] = -u[1];                    // bounce off the wall that was hit
+  return makeSeg(s.Te, xe, u, s.tauE);
+}
+const EM = EM_DEF.map((d, i) => {
+  const ang = seedRnd() * TAU, sp = (.05 + seedRnd() * .09) * C;
+  const x0 = [(seedRnd() - .5) * 2 * BX * .8, (seedRnd() - .5) * 2 * BY * .8];
+  // the first segment starts 60 s in the past, so light already in flight is there from the first frame
+  return { ...d, i, phi: seedRnd() * d.T0, segs: [makeSeg(-60, x0, [Math.cos(ang) * sp, Math.sin(ang) * sp], 0)] };
+});
+lab.segs = [makeSeg(-1e5, [0, 0], [0, 0], 0)];             // the lab spot never moves
+lab.segs[0].Te = Infinity;
+function ensureSegs(e, Tc) {
+  while (e.segs[e.segs.length - 1].Te < Tc) e.segs.push(nextSeg(e.segs[e.segs.length - 1]));
+  const keepFrom = Tn - 3 * TL - 10;
+  while (e.segs.length > 1 && e.segs[1].Te < keepFrom) e.segs.shift();
+}
+
+// =====================================================================
+//  YOUR FRAME. The transform from the lab into your rest frame, right now (the frame moves with you).
+//  Lorentz:   t' = g (dt - v.dx / c^2),   x' = dx + (g - 1)(dx.v^) v^ - g v dt
+//  Galilean:  t' = dt,                    x' = dx - v dt
+//  A photon's velocity in your frame: relativistic subtraction of your velocity, which always gives c.
+// =====================================================================
+function toObs(dT, dx) {
+  if (mode === 'G') return { tp: dT, x: dx[0] - vel[0] * dT, y: dx[1] - vel[1] * dT };
+  const vv = len(vel);
+  if (vv < 1e-9) return { tp: dT, x: dx[0], y: dx[1] };
+  const g = gammaOf(vel), vh = [vel[0] / vv, vel[1] / vv], vdx = dot(vel, dx), pa = dot(dx, vh);
+  return {
+    tp: g * (dT - vdx / (C * C)),
+    x: dx[0] + (g - 1) * pa * vh[0] - g * vel[0] * dT,
+    y: dx[1] + (g - 1) * pa * vh[1] - g * vel[1] * dT,
+  };
+}
+function photonVel(W) {                                       // a photon with lab velocity W, seen in your frame
+  if (mode === 'G') return [W[0] - vel[0], W[1] - vel[1]];
+  const vv = len(vel);
+  if (vv < 1e-9) return W;
+  const g = gammaOf(vel), vh = [vel[0] / vv, vel[1] / vv];
+  const wpar = dot(W, vh), wq = [W[0] - wpar * vh[0], W[1] - wpar * vh[1]];
+  const den = 1 - dot(vel, W) / (C * C);
+  const wp = (wpar - vv) / den, wr = [wq[0] / (g * den), wq[1] / (g * den)];
+  return [wp * vh[0] + wr[0], wp * vh[1] + wr[1]];
+}
+// how an emitter's worldline reads in your frame: t' = al * T + b0 (linear in the lab time T)
+function segLin(s) {
+  if (mode === 'G') return { al: 1, b0: -Tn };
+  const g = gammaOf(vel), vu = dot(vel, s.u);
+  const dxs = [s.xs[0] - s.u[0] * s.Ts - Xo[0], s.xs[1] - s.u[1] * s.Ts - Xo[1]];
+  return { al: g * (1 - vu / (C * C)), b0: g * (-Tn - dot(vel, dxs) / (C * C)) };
+}
+function obsPos(s, T) {
+  const xl = [s.xs[0] + s.u[0] * (T - s.Ts), s.xs[1] + s.u[1] * (T - s.Ts)];
+  const ev = toObs(T - Tn, [xl[0] - Xo[0], xl[1] - Xo[1]]);
+  return [ev.x, ev.y];
+}
+// the light an emitter sends: its emission events, the photons of each, and how each photon's colour shifts
+function emitterLight(e, s) {
+  const W = REST.map(nr => addVel(s.u, [nr[0] * C, nr[1] * C]));    // lab velocity of each photon
+  const wp = W.map(w => photonVel(w));                                 // in your frame
+  const D = W.map((w, j) => mode === 'G' ? 1 : gammaOf(vel) * (1 - dot(vel, w) / (C * C)) * s.g * (1 + dot(s.u, REST[j]) / C));
+  return { wp, D };
+}
+
+// =====================================================================
+//  GEOMETRY AND SKY
+// =====================================================================
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 1, CX = 0, CY = 0, RS = 0, statik = null, sprites = null, blockRects = [];
+const STARS = Array.from({ length: 260 }, () => {
+  const a = seedRnd() * TAU; return { s: [Math.cos(a), Math.sin(a)], b: .25 + .75 * Math.pow(seedRnd(), 2.2), warm: seedRnd() };
+});
+
+function makeSprites() {
+  const g = document.createElement('canvas'); g.width = g.height = 128; const gx = g.getContext('2d');
+  let gr = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,255,255,.55)'); gr.addColorStop(.35, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+  const s = document.createElement('canvas'); s.width = s.height = 256; const sx = s.getContext('2d');
+  const spike = (ang, l, w, a) => {
+    sx.save(); sx.translate(128, 128); sx.rotate(ang);
+    const lg = sx.createLinearGradient(0, 0, l, 0); lg.addColorStop(0, `rgba(255,255,255,${a})`); lg.addColorStop(.25, `rgba(255,255,255,${a * .35})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    sx.fillStyle = lg; sx.beginPath(); sx.moveTo(0, -w); sx.lineTo(l, 0); sx.lineTo(0, w); sx.closePath(); sx.fill(); sx.restore();
+  };
+  for (let k = 0; k < 6; k++) spike(-Math.PI / 2 + k * Math.PI / 3, 126, 1.5, .95);
+  spike(0, 52, 1.1, .5); spike(Math.PI, 52, 1.1, .5);
+  gr = sx.createRadialGradient(128, 128, 0, 128, 128, 26);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  sx.fillStyle = gr; sx.fillRect(0, 0, 256, 256);
+  return { glow: g, star: s };
+}
+const tintCache = new Map();
+function tinted(name, hex) {
+  const key = name + hex; let c = tintCache.get(key);
+  if (!c) {
+    const src = sprites[name]; c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const x = c.getContext('2d');
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = hex; x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(src, 0, 0); tintCache.set(key, c);
+  }
+  return c;
+}
+const rgbStr = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+// a colour shifted by the Doppler factor D: blue-white when the light is pushed up, red when it is stretched
+function shade(base, D) {
+  const k = clamp(Math.log(Math.max(D, 1e-3)) / Math.log(3), -1, 1);
+  return k >= 0 ? [mix(base[0], 190, k * .8), mix(base[1], 226, k * .8), mix(base[2], 255, k * .8)]
+                : [mix(base[0], 255, -k * .8), mix(base[1], 110, -k * .8), mix(base[2], 70, -k * .8)];
+}
+
+function buildStatic() {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d');
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = x.createRadialGradient(CX, CY, 0, CX, CY, Math.hypot(W, H) * .55);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(.5, '#050810'); g.addColorStop(1, '#010206');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const rnd = rngf(37);
+  for (let i = 0; i < 24; i++) {
+    const px0 = rnd() * W, py0 = rnd() * H, rr = (.12 + rnd() * .22) * H, h = rnd() < .5 ? '110,140,220' : '200,150,110';
+    const gg = x.createRadialGradient(px0, py0, 0, px0, py0, rr); gg.addColorStop(0, `rgba(${h},${.02 + rnd() * .018})`); gg.addColorStop(1, `rgba(${h},0)`);
+    x.fillStyle = gg; x.fillRect(px0 - rr, py0 - rr, rr * 2, rr * 2);
+  }
+  for (let i = 0; i < 1100; i++) {
+    const sx0 = rnd() * W, sy0 = rnd() * H, m = Math.pow(rnd(), 3.2), r = (.35 + m * 1.1) * U;
+    x.globalAlpha = .22 + .6 * m; x.fillStyle = ['#bcd8ff', '#dce9ff', '#ffffff', '#fff1da'][(rnd() * 4) | 0];
+    x.beginPath(); x.arc(sx0, sy0, r, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  // the sky ring: the directions of the stars around you, drawn in the dynamic layer. Here, the ring itself.
+  x.strokeStyle = 'rgba(190,210,245,.1)'; x.lineWidth = U; x.setLineDash([1.5 * U, 5 * U]);
+  x.beginPath(); x.arc(CX, CY, RS, 0, TAU); x.stroke(); x.setLineDash([]);
+  x.fillStyle = 'rgba(244,238,226,.58)'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${2.2 * U}px`;
+  x.fillText('THE SKY, AS YOU SEE IT', CX, CY - RS - 10 * U);
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  statik = c;
+}
+
+// =====================================================================
+//  LOOP
+// =====================================================================
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev'), tl = $('tl'), modeEl = $('mode');
+let lastPadTxt = '', lastVn = '';
+let last = 0, fpsAvg = 30, devOn = qs.has('dev'), toastT = 0, prevSim = null;
+const tk = { t0: Date.now() / 1000, w0: performance.now() / 1000, rate: 1, frozen: qs.has('t') ? +qs.get('t') : null };
+const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
+const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
+function toast(m) { const e = $('toast'); e.textContent = m; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { e.style.opacity = 0; }, 2200); }
+
+// your clock versus the lab's: the time you read as you travel
+const fmtClock = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + sec.toFixed(2).padStart(5, '0'); };
+
+// =====================================================================
+//  PERSPECTIVES. Moving to another point of view is a real trip: your velocity changes smoothly all the way,
+//  so the light bends and shifts exactly as it does when you push the arrows.
+//  The trip is a cubic Hermite path in the lab: it leaves with your velocity, and arrives at the target's place with
+//  the target's velocity, so you finish at rest relative to it. It is slowed down until it never nears c.
+// =====================================================================
+const FLY_MAXV = .96, FOLLOW_W = 3.2;
+const pName = p => p === 0 ? 'LAB' : EM[p - 1].n;
+function bodyAt(b, T) {                                  // a body's lab position and velocity at lab time T
+  const segs = b.segs; let s = segs[segs.length - 1];
+  for (let i = 0; i < segs.length; i++) if (T < segs[i].Te) { s = segs[i]; break; }
+  const dT = T - s.Ts;
+  return { x: [s.xs[0] + s.u[0] * dT, s.xs[1] + s.u[1] * dT], u: s.u };
+}
+function hermite(fl, T) {
+  const s = clamp((T - fl.T0) / fl.D), s2 = s * s, s3 = s2 * s, D = fl.D;
+  const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+  const d00 = 6 * s2 - 6 * s, d10 = 3 * s2 - 4 * s + 1, d01 = -d00, d11 = 3 * s2 - 2 * s;
+  const x = [0, 1].map(k => h00 * fl.P0[k] + h10 * D * fl.V0[k] + h01 * fl.P1[k] + h11 * D * fl.V1[k]);
+  const v = [0, 1].map(k => (d00 * fl.P0[k] + d10 * D * fl.V0[k] + d01 * fl.P1[k] + d11 * D * fl.V1[k]) / D);
+  return { x, v };
+}
+function planFlight(target) {
+  ensureSegs(target, Tn + 160);
+  const P0 = [Xo[0], Xo[1]], V0 = [vel[0], vel[1]];
+  const t3 = bodyAt(target, Tn + 3);
+  let D = Math.max(3, 2 * Math.hypot(t3.x[0] - P0[0], t3.x[1] - P0[1]) / C), fl;   // about .75 c at the fastest, when starting from rest
+  const vlim = Math.max(FLY_MAXV * C, len(V0) + .002 * C);                         // starting above FLY_MAXV, never faster than at the start
+  for (let it = 0; it < 30; it++) {
+    ensureSegs(target, Tn + D);
+    const t1 = bodyAt(target, Tn + D);
+    fl = { T0: Tn, D, P0, V0, P1: t1.x, V1: t1.u, target };
+    let vmax = 0; for (let i = 0; i <= 28; i++) vmax = Math.max(vmax, len(hermite(fl, Tn + D * i / 28).v));
+    if (vmax <= vlim) break;
+    D *= 1.25;
+  }
+  return fl;
+}
+function takeControls() {                                 // any push on the arrows ends a trip or a ride: you steer again, right here
+  if (view.mode === 'free') return;
+  view.mode = 'free'; view.p = 0; view.fl = null;
+}
+function goTo(p) {
+  const n = EM.length + 1; p = ((p % n) + n) % n;
+  if (view.mode === 'free' && p === 0 && len(Xo) < 1 && len(vel) < .002 * C) { toast('YOU ARE AT THE LAB'); return; }
+  if (view.mode !== 'free' && p === view.p) { toast(view.mode === 'ride' ? 'VIEW FROM ' + pName(p) : 'FLYING TO ' + pName(p)); return; }
+  held = null; stopping = false;
+  const target = p === 0 ? lab : EM[p - 1];
+  view.fl = planFlight(target); view.mode = 'fly'; view.p = p;
+  if (p > 0) focusI = p - 1;
+  toast('FLYING TO ' + pName(p));
+}
+function arrive(Tnew) {
+  const tgt = view.fl.target, st = bodyAt(tgt, Tnew);
+  Xo = [st.x[0], st.x[1]]; vel = [st.u[0], st.u[1]]; view.fl = null;
+  if (tgt === lab) { view.mode = 'free'; view.p = 0; toast('AT THE LAB'); }
+  else { view.mode = 'ride'; toast('VIEW FROM ' + tgt.n); }
+}
+
+// one step of the physics: pushing (or stopping) changes your velocity; then your position and clocks advance
+function step(h) {                                        // h: your own (proper) seconds, the time your watch ticks
+  if ((held || stopping) && view.mode !== 'free') takeControls();
+  const g = mode === 'G' ? 1 : gammaOf(vel);
+  const dt = h * g;                                       // the lab time that passes while your watch ticks h
+  const Tnew = Tn + dt;
+  tauObs += h;                                            // your watch: always one second per second
+  if (view.mode === 'fly') {
+    if (Tnew >= view.fl.T0 + view.fl.D) arrive(Tnew);
+    else { const f = hermite(view.fl, Tnew); Xo = f.x; vel = f.v; }
+    Tn = Tnew;
+    return;
+  }
+  if (view.mode === 'ride') {                             // stay with the emitter; its bounces are absorbed smoothly
+    const tgt = EM[view.p - 1]; ensureSegs(tgt, Tnew + 2);
+    const st = bodyAt(tgt, Tn), w = FOLLOW_W;
+    vel = [vel[0] + (w * w * (st.x[0] - Xo[0]) + 2 * w * (st.u[0] - vel[0])) * dt, vel[1] + (w * w * (st.x[1] - Xo[1]) + 2 * w * (st.u[1] - vel[1])) * dt];
+    Xo = [Xo[0] + vel[0] * dt, Xo[1] + vel[1] * dt];
+    Tn = Tnew;
+    return;
+  }
+  const dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  if (held) vel = addVel(vel, dirs[held].map(c => c * ACC * C * h));      // your acceleration, per your second
+  else if (stopping) {
+    const vv = len(vel);
+    if (vv < .002 * C) { vel = [0, 0]; stopping = false; }
+    else { const k = Math.min(ACC * C * h, vv); vel = addVel(vel, [-vel[0] / vv * k, -vel[1] / vv * k]); }
+  }
+  const sp = len(vel); if (sp > .995 * C) vel = vel.map(c => c * .995 * C / sp);
+  Xo = [Xo[0] + vel[0] * dt, Xo[1] + vel[1] * dt];
+  Tn = Tnew;
+}
+
+function drawLab(x, y) {                                 // the lab spot: four corner brackets
+  const r = 11 * U, l = 5 * U;
+  ctx.strokeStyle = 'rgba(176,206,255,.8)'; ctx.lineWidth = U; ctx.beginPath();
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { ctx.moveTo(x + sx * r, y + sy * (r - l)); ctx.lineTo(x + sx * r, y + sy * r); ctx.lineTo(x + sx * (r - l), y + sy * r); });
+  ctx.stroke();
+}
+// the clock: an analog dial pivoting on you, drawn faintly under the light, showing the time of day
+function drawDial(d, cx, cy, R, a) {
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000, min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+  const pt = (ang, r) => [cx + r * Math.sin(ang), cy - r * Math.cos(ang)];   // 0 at twelve, clockwise
+  const al = v => (v * a).toFixed(3);
+  ctx.save();
+  for (let k = 0; k < 60; k++) {
+    const major = k % 5 === 0, ang = k / 60 * TAU, [x0, y0] = pt(ang, R - (major ? .07 : .035) * R), [x1, y1] = pt(ang, R);
+    ctx.strokeStyle = `rgba(244,238,226,${al(major ? .8 : .3)})`; ctx.lineWidth = (major ? 1.4 : 1) * U;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  const hand = (v, r0, len, w, col) => { const [x0, y0] = pt(v, r0), [x, y] = pt(v, len); ctx.strokeStyle = col; ctx.lineWidth = w * U; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke(); };
+  hand(hr / 12 * TAU, 12 * U, R * .5, 2.4, `rgba(244,238,226,${al(.8)})`);
+  hand(min / 60 * TAU, 12 * U, R * .8, 1.6, `rgba(244,238,226,${al(.75)})`);
+  const [tx, ty] = pt(sec / 60 * TAU + Math.PI, R * .12), [hx, hy] = pt(sec / 60 * TAU, R * .88);
+  ctx.strokeStyle = `rgba(255,162,74,${al(.9)})`; ctx.lineWidth = 1.1 * U; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+  ctx.restore();
+}
+function drawMarker(x, y) {                              // the ring that stands for you
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .9; ctx.drawImage(tinted('glow', '#ffc27a'), x - 13 * U, y - 13 * U, 26 * U, 26 * U);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = 'rgba(243,237,226,.9)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(x, y, 4.2 * U, 0, TAU); ctx.stroke();
+}
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / 30 - 2) return;
+  const dtFrame = ts - last; last = ts; if (dtFrame < 1000) fpsAvg += (1000 / dtFrame - fpsAvg) * .05;
+  const now = simT(); let dt = prevSim === null ? 0 : now - prevSim; prevSim = now;
+  if (dt < 0 || dt > 60 * tk.rate) dt = 0;
+  if (dt > 0) { const n = Math.min(4000, Math.ceil(dt / .02)), h = dt / n; for (let i = 0; i < n; i++) step(h); }
+
+  const g = gammaOf(vel), beta = len(vel) / C;
+  const vh = len(vel) > 1e-9 ? [vel[0] / len(vel), vel[1] / len(vel)] : [1, 0];
+
+  // ---- light: every emitter's events in the last TL seconds, and each photon's place in your frame, right now ----
+  const photons = [], glyphs = [];
+  EM.forEach(e => {
+    ensureSegs(e, Tn + 4 * TL + 10);
+    let lastTp = -Infinity, glyph = null, gseg = null;
+    e.segs.forEach(s => {
+      const { al, b0 } = segLin(s);
+      if (al <= 1e-6) return;
+      const Tg = -b0 / al;
+      if (Tg >= s.Ts && Tg < s.Te) { glyph = obsPos(s, Tg); gseg = s; }
+      const Tlo = (-TL - b0) / al, Thi = Tg;
+      const a0 = Math.max(Tlo, s.Ts), a1 = Math.min(Thi, s.Te);
+      if (a1 <= a0) return;
+      const tlo = s.tau0 + (a0 - s.Ts) / s.g, thi = s.tau0 + (a1 - s.Ts) / s.g;
+      const k0 = Math.ceil((tlo - e.phi) / e.T0), k1 = Math.min(Math.floor((thi - e.phi) / e.T0), k0 + 400);
+      if (k1 < k0) return;
+      const L = emitterLight(e, s);
+      for (let k = k0; k <= k1; k++) {
+        const tauK = e.phi + k * e.T0, T = s.Ts + (tauK - s.tau0) * s.g;
+        const xl = [s.xs[0] + s.u[0] * (T - s.Ts), s.xs[1] + s.u[1] * (T - s.Ts)];
+        const ev = toObs(T - Tn, [xl[0] - Xo[0], xl[1] - Xo[1]]);
+        if (ev.tp > 1e-9 || ev.tp < -TL) continue;
+        if (ev.tp > lastTp) lastTp = ev.tp;
+        for (let j = 0; j < ANG_N; j++) {
+          const px = ev.x - L.wp[j][0] * ev.tp, py = ev.y - L.wp[j][1] * ev.tp;     // the photon, now: from the event outward at c
+          if (Math.abs(px) < W * .6 && Math.abs(py) < H * .6) photons.push([px, py, L.D[j], e.col]);
+        }
+      }
+    });
+    // with no kept segment at the moment that is now in your frame, the emitter is far off screen: it is not drawn
+    const cur = gseg || e.segs.find(s => Tn >= s.Ts && Tn < s.Te) || e.segs[e.segs.length - 1];
+    glyphs.push({ e, vis: !!glyph, x: glyph ? glyph[0] : 0, y: glyph ? glyph[1] : 0, flash: lastTp > -Infinity ? Math.exp(lastTp / .2) : 0, cur });
+  });
+
+  let labG = null;                                        // where the lab spot is, in your frame right now
+  {
+    lab.segs.forEach(s => {
+      const { al, b0 } = segLin(s); if (al <= 1e-6) return;
+      const Tg = -b0 / al;
+      if (Tg >= s.Ts && Tg < s.Te) { const g = obsPos(s, Tg); labG = { x: g[0], y: g[1] }; }
+    });
+  }
+  labG0 = labG;
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(statik, 0, 0, W, H);
+
+  // ---- the sky ring: each star's light arrives from a direction that your motion has shifted and brightened ----
+  STARS.forEach(st => {
+    const W0v = [-C * st.s[0], -C * st.s[1]];
+    const wp = photonVel(W0v), wl = len(wp) || 1;
+    const o = [-wp[0] / wl, -wp[1] / wl];
+    const D = mode === 'G' ? 1 : g * (1 + dot(vel, st.s) / C);
+    const I = clamp(st.b * D * D * .3, .04, 1);
+    const col = shade(st.warm < .15 ? [255, 214, 170] : [215, 232, 255], D);
+    ctx.fillStyle = rgbStr(col, I);
+    const r = (1.3 + 1.4 * I) * U;
+    ctx.beginPath(); ctx.arc(CX + RS * o[0], CY + RS * o[1], r, 0, TAU); ctx.fill();
+  });
+
+  drawDial(new Date(), CX, CY, RS * .86, .6);
+
+  // ---- photons ----
+  ctx.globalCompositeOperation = 'lighter';
+  photons.forEach(([x, y, D, col]) => {
+    const c = shade(col, D), a = clamp(.4 + .6 * D / (1 + D), .3, 1);
+    ctx.fillStyle = rgbStr(c, a);
+    const s = 2.6 * U; ctx.fillRect(CX + x - s / 2, CY + y - s / 2, s, s);
+  });
+  ctx.globalCompositeOperation = 'source-over';
+
+  // ---- emitters: each flashes as its pulse leaves ----
+  const labels = [];
+  glyphs0 = glyphs;
+  glyphs.forEach(q => {
+    if (!q.vis) return;
+    const x = CX + q.x, y = CY + q.y, foc = q.e === EM[focusI];
+    const col = q.e.col, f = q.flash;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = .65 + .35 * f; ctx.drawImage(tinted('glow', rgbStr(col, 1)), x - (18 + 16 * f) * U, y - (18 + 16 * f) * U, (36 + 32 * f) * U, (36 + 32 * f) * U);
+    const ss = (16 + 26 * f) * U * (foc ? 1.15 : 1);
+    ctx.globalAlpha = .55 + .45 * f; ctx.drawImage(tinted('star', rgbStr(col, 1)), x - ss, y - ss, ss * 2, ss * 2);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    if (foc) { ctx.strokeStyle = 'rgba(224,238,255,.55)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(x, y, (22 + 8 * f) * U, 0, TAU); ctx.stroke(); }
+    labels.push([q, x, y, foc]);
+  });
+
+  // ---- you: the centre, and your velocity as an arrow ----
+  if (beta > .002) {
+    const L0 = (30 + 130 * beta) * U, ex = CX + vh[0] * L0, ey = CY + vh[1] * L0;
+    ctx.strokeStyle = 'rgba(255,178,92,.85)'; ctx.lineWidth = 1.6 * U;
+    ctx.beginPath(); ctx.moveTo(CX + vh[0] * 16 * U, CY + vh[1] * 16 * U); ctx.lineTo(ex, ey); ctx.stroke();
+    const px = -vh[1], py = vh[0];
+    ctx.fillStyle = 'rgba(255,178,92,.9)'; ctx.beginPath(); ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - vh[0] * 9 * U + px * 5 * U, ey - vh[1] * 9 * U + py * 5 * U);
+    ctx.lineTo(ex - vh[0] * 9 * U - px * 5 * U, ey - vh[1] * 9 * U - py * 5 * U); ctx.closePath(); ctx.fill();
+  }
+  if (labG) drawLab(CX + labG.x, CY + labG.y);
+  drawMarker(CX, CY);                                     // you, always the centre
+
+  // ---- labels ----
+  ctx.font = `500 ${Math.max(8, 8.8 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${1.6 * U}px`;
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  labels.forEach(([q, x, y, foc]) => {
+    const tx = x + 16 * U, ty = y - 16 * U;
+    ctx.fillStyle = foc ? 'rgba(238,246,255,.97)' : 'rgba(205,224,252,.72)';
+    ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 3 * U; ctx.strokeText(q.e.n, tx, ty); ctx.fillText(q.e.n, tx, ty);
+  });
+  ctx.fillStyle = 'rgba(255,178,92,.85)'; ctx.font = `500 ${Math.max(8, 8.2 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  ctx.fillText('YOU', CX + 14 * U, CY + 14 * U);
+  if (labG) {
+    ctx.fillStyle = 'rgba(176,206,255,.85)'; ctx.textAlign = 'right';
+    ctx.fillText('LAB', CX + labG.x - 14 * U, CY + labG.y + 14 * U); ctx.textAlign = 'left';
+  }
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  // ---- the panel and the bar ----
+  const e = EM[focusI], fg = glyphs[focusI];
+  const rateE = mode === 'G' ? 1 : 1 / (fg.cur.g * g * (1 - dot(vel, fg.cur.u) / (C * C)));
+  // the lab clock as you read it: the lab-origin time that is simultaneous with you in YOUR frame, t = Tn - v.X/c^2.
+  // It runs slow while you coast (by 1/gamma) and jumps forward when you turn round, which is the traveller's view of Earth's clock.
+  const labNow = mode === 'G' ? Tn : Tn - dot(vel, Xo) / (C * C);
+  const fwdW = photonVel([C * vh[0], C * vh[1]]), bwdW = photonVel([-C * vh[0], -C * vh[1]]);
+  const fwd = len(fwdW) / C, bwd = len(bwdW) / C;
+  const vTag = view.mode === 'ride' ? 'VIEW FROM' : view.mode === 'fly' ? 'FLYING TO' : 'YOUR FRAME';
+  const vNm = view.mode === 'free' ? 'YOU' : pName(view.p);
+  const dir = Math.abs(vh[0]) > Math.abs(vh[1]) ? (vh[0] > 0 ? '▶ RIGHT' : '◀ LEFT') : (vh[1] > 0 ? '▼ DOWN' : '▲ UP');
+  const rows = [
+    ['SPEED VS THE LAB', beta < .002 ? 'AT REST' : beta.toFixed(3) + ' c · ' + dir],
+    ['LORENTZ FACTOR γ', mode === 'G' ? '1.0000 (NONE)' : g.toFixed(4)],
+    ['YOUR CLOCK', fmtClock(tauObs)],
+    ['LAB CLOCK, IN YOUR FRAME', fmtClock(labNow)],
+    ['LIGHT, SAME WAY AS YOU', fwd.toFixed(4) + ' c'],
+    ['LIGHT, COMING AT YOU', bwd.toFixed(4) + ' c'],
+    [e.n + ' CLOCK VS YOURS', mode === 'G' ? '×1.0000 (NONE)' : '×' + rateE.toFixed(4)],
+  ];
+  dataEl.innerHTML = `<div class="head"><span>${mode === 'G' ? 'GALILEAN · ' : ''}${vTag} · <b>${vNm}</b></span></div>` +
+    rows.map(r => `<div class="row"><span class="k">${r[0]}</span><span class="v">${r[1]}</span></div>`).join('') +
+    `<div class="note">${mode === 'G'
+      ? 'Under Galilean rules, light is like a ball thrown from a moving car. Light running the way you travel looks slower to you; light coming back at you looks faster. Press G to return to relativity.'
+      : 'Light passes you at c whichever way you go. What changes is everything else: light from ahead bunches and shifts blue, light from behind thins and shifts red, the stars crowd forward, and your clock falls behind the lab’s.'}</div>`;
+  $('mode').textContent = mode === 'G' ? 'GALILEAN · LIGHT ADDS YOUR SPEED' : 'LORENTZ · RELATIVITY';
+  const padTxt = view.mode === 'free' ? 'HOLD AN ARROW TO SPEED UP · ■ TO STOP, AT REST IN THE LAB'
+    : (view.mode === 'ride' ? 'RIDING ' : 'FLYING TO ') + vNm + ' · ANY ARROW TAKES THE CONTROLS';
+  if (padTxt !== lastPadTxt) { $('padnote').textContent = padTxt; lastPadTxt = padTxt; }
+  const vnHtml = 'VIEW · <b>' + (view.mode === 'fly' ? '→ ' : '') + vNm + '</b>';
+  if (vnHtml !== lastVn) { $('vname').innerHTML = vnHtml; lastVn = vnHtml; }
+  tlYou.style.left = clamp(beta, 0, 1) * 100 + '%'; tlYou.style.display = beta < .002 ? 'none' : 'block';
+
+  updateClock(new Date());
+  if (devOn) devEl.innerHTML = `t ${Tn.toFixed(2)} s lab · ×${tk.rate} · ${mode}<br>β ${beta.toFixed(4)} · γ ${g.toFixed(3)} · ${photons.length} photons<br>${fpsAvg.toFixed(0)} fps · ${cv.width}×${cv.height} · C ${C.toFixed(0)} px/s<br>space pause · [ ] speed · arrows boost · ■ rest · , . view · e emitter · g mode · r reset · d hide`;
+}
+
+let lastSec = -1;
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+
+// the speed bar: your speed as a fraction of c, with the speed of light at the far end
+const tlYou = document.createElement('div'); tlYou.className = 'you';
+tl.appendChild(tlYou);
+[[0, 'AT REST IN THE LAB'], [.5, '½ c']].forEach(([p, lab]) => { const l = document.createElement('div'); l.className = 'lab'; l.style.left = p * 100 + '%'; l.textContent = lab; tl.appendChild(l); });
+{
+  const m = document.createElement('div'); m.className = 'lt'; m.style.left = '100%'; tl.appendChild(m);
+  const l = document.createElement('div'); l.className = 'lab'; l.style.left = '100%'; l.style.transform = 'translateX(-100%)'; l.textContent = 'LIGHT · c'; tl.appendChild(l);
+}
+
+// ---- controls ----
+const dirKeys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+document.querySelectorAll('#pad button[data-d]').forEach(b => {
+  const d = b.dataset.d;
+  b.addEventListener('pointerdown', ev => { ev.preventDefault(); held = d; stopping = false; b.classList.add('on'); });
+  const up = () => { if (held === d) held = null; b.classList.remove('on'); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
+});
+$('stop').addEventListener('click', () => { held = null; stopping = true; toast('COMING TO REST'); });
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (dirKeys[k]) { e.preventDefault(); if (!e.repeat) { held = dirKeys[k]; stopping = false; } }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else tk.frozen = simT(); toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 64, 4096); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : '×' + (tk.rate < 1 ? '1/' + Math.round(1 / tk.rate) : tk.rate)); }
+  else if (k === 'e' || k === 'E') { focusI = (focusI + 1) % EM.length; toast(EM[focusI].n); }
+  else if (k === 'g' || k === 'G') { mode = mode === 'L' ? 'G' : 'L'; toast(mode === 'G' ? 'GALILEAN: LIGHT ADDS YOUR SPEED' : 'LORENTZ: LIGHT IS c'); }
+  else if (k === ',' || k === '<') goTo(view.p - 1);
+  else if (k === '.' || k === '>') goTo(view.p + 1);
+  else if (/^[0-9]$/.test(k) && +k <= EM.length) goTo(+k);
+  else if (k === 'r' || k === 'R') { takeControls(); vel = [0, 0]; held = null; stopping = false; toast('AT REST'); }
+  else if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+});
+addEventListener('keyup', e => { const d = dirKeys[e.key]; if (d && held === d) held = null; });
+addEventListener('blur', () => { held = null; });
+modeEl.addEventListener('click', () => { mode = mode === 'L' ? 'G' : 'L'; toast(mode === 'G' ? 'GALILEAN: LIGHT ADDS YOUR SPEED' : 'LORENTZ: LIGHT IS c'); });
+cv.addEventListener('click', ev => {                                    // click an emitter (or the lab spot) to fly there
+  let best = -1, bd = 40 * U;
+  glyphs0.forEach((q, i) => { if (!q.vis) return; const dd = Math.hypot(ev.clientX - (CX + q.x), ev.clientY - (CY + q.y)); if (dd < bd) { bd = dd; best = i + 1; } });
+  if (labG0) { const dd = Math.hypot(ev.clientX - (CX + labG0.x), ev.clientY - (CY + labG0.y)); if (dd < bd) { bd = dd; best = 0; } }
+  if (best >= 0) goTo(best);
+});
+$('vprev').addEventListener('click', () => goTo(view.p - 1));
+$('vnext').addEventListener('click', () => goTo(view.p + 1));
+let labG0 = null;
+let glyphs0 = [];                                       // screen positions of the emitters, from the last frame
+if (devOn) devEl.style.display = 'block';
+
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); U = clamp(H / 1080, .6, 2.6);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  CX = W / 2; CY = H / 2; RS = .46 * H;
+  sprites = sprites || makeSprites();
+  buildStatic();
+}
+addEventListener('resize', resize);
+resize();
+if (qs.has('boost')) { const [bx, by] = qs.get('boost').split(',').map(Number); vel = [bx * C, (by || 0) * C]; }
+if (qs.has('view')) {                                      // ?view=N starts already riding emitter N (1..6)
+  const p = clamp(+qs.get('view') | 0, 0, EM.length);
+  if (p > 0) { ensureSegs(EM[p - 1], 160); const st = bodyAt(EM[p - 1], Tn); Xo = st.x.slice(); vel = st.u.slice(); view.mode = 'ride'; view.p = p; focusI = p - 1; }
+}
+if (qs.has('focus')) focusI = clamp(+qs.get('focus') | 0, 0, EM.length - 1);
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

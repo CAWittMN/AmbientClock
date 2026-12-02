@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Foucault Pendulum — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.16em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.2em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.06em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:6vmin}
+#padnote{right:4.6vw;top:5.4vh;font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);text-align:right;line-height:1.9}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#toast.on{opacity:1}
+#dev{right:4.6vw;top:calc(5.4vh + 9vmin);text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+.xtra{transition:opacity .7s ease!important}
+body.idle .xtra{opacity:0!important;transition-duration:1.6s!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Foucault Pendulum</h1>
+  <p>The Earth turns beneath it</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div class="hud xtra" id="padnote">← → LATITUDE · [ ] SPEED<br>SPACE PAUSE · R REAL TIME</div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<!-- ============================================================================================
+     THE FOUCAULT PENDULUM. A heavy bob swings on a long wire. Its swing stays in a fixed plane
+     (as far as the room is concerned), but the Earth turns under it. At latitude φ the plane turns
+     clockwise (seen from above in the northern hemisphere) once every 24 h / sin φ: 15 sin φ degrees
+     an hour. The floor is a ring of pins; the bob knocks them down as its plane passes, so the
+     fallen ones trace the turning plane.
+     ============================================================================================ -->
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+// ---- time: two clocks. The Earth's turning runs at a time-lapse ([ ] speed, default 60×); the clock and dial show the real time of day.
+const nowS = () => Date.now() / 1000;
+const tk = { t0: nowS(), w0: performance.now() / 1000, rate: qs.has('speed') ? clamp(+qs.get('speed') || 60, 1 / 16, 3600) : 60, frozen: qs.has('t') ? (+qs.get('t') || nowS()) : null, frozenClock: qs.has('t') ? (+qs.get('t') || nowS()) : null };
+const clockT = () => tk.frozen !== null ? tk.frozenClock : nowS();   // the time of day: real, unless paused or frozen with ?t
+const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
+const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
+
+// ---- the Earth and the plane
+const SIDEREAL = 86164.09;                                       // seconds in one turn of the Earth against the stars
+let lat = clamp(qs.has('lat') && isFinite(parseFloat(qs.get('lat'))) ? parseFloat(qs.get('lat')) : 45, 0, 90);     // degrees north; the turn is zero at the equator and fastest at the pole
+const OMEGA = () => TAU / SIDEREAL * Math.sin(lat * D2R);        // the plane's turn, radians per second of the Earth's time
+const RATE_DEG_H = () => 15.04 * Math.sin(lat * D2R);           // degrees an hour
+
+// the wire and the bob (scene units: the floor is y = 0, the pivot is at PIV)
+const L = 2.7, PIV = 3.25, ALPHA0 = .36, SWING = 6;              // wire length, pivot height, half-swing (radians), swing period (seconds, on screen)
+const AMP = L * Math.sin(ALPHA0);                                // how far from the centre the bob reaches on the floor, at the ends of its swing
+const RP = AMP * 1.04, NP = 72;                                  // the ring of pins stands just beyond that reach
+const PIN_FALL = .15;                                            // a fallen pin lies this far outward
+const TRAIL_S = 9;                                               // the live trace of the bob stays for about one and a half swings
+
+let W = 0, H = 0, K = 1, CX = 0, CY = 0;
+const PITCH = 60 * D2R, CP = Math.cos(PITCH), SP = Math.sin(PITCH);
+const proj = (x, y, z) => [CX + K * x, CY + K * (z * CP - (y - 1.2) * SP)];
+
+// ---- the state: the plane's angle, the swing's phase, and the bob's floor path
+let theta = OMEGA() * simT(), swingPh = 0, trail = [], last = performance.now() / 1000;
+const frozenStart = tk.frozen !== null;
+if (frozenStart) swingPh = 1.3;                                  // a frozen moment shows the bob part way through its swing
+
+// ---- drawing
+function floorRing() {
+  ctx.beginPath();
+  for (let i = 0; i <= 160; i++) { const q = i / 160 * TAU; const [x, y] = proj(RP * 1.2 * Math.cos(q), 0, RP * 1.2 * Math.sin(q)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.strokeStyle = 'rgba(214,224,244,.16)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.beginPath();
+  for (let i = 0; i <= 160; i++) { const q = i / 160 * TAU; const [x, y] = proj(RP * 1.55 * Math.cos(q), 0, RP * 1.55 * Math.sin(q)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.strokeStyle = 'rgba(214,224,244,.07)'; ctx.stroke();
+  // the compass: N, E, S, W on the outer edge of the floor
+  ctx.font = `${Math.max(9, K * .085)}px -apple-system, Helvetica Neue, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]].forEach(([s, ex, ez]) => {
+    const [x, y] = proj(RP * 1.78 * ex, 0, RP * 1.78 * ez);
+    ctx.fillStyle = s === 'N' ? 'rgba(255,190,130,.7)' : 'rgba(214,224,244,.42)'; ctx.fillText(s, x, y);
+  });
+}
+// the plane's past, etched on the floor: one faint line for every 2° the plane has turned, fading with age
+function etch() {
+  const N = 44, D = 2 * D2R;
+  ctx.lineCap = 'round'; ctx.lineWidth = 1;
+  for (let k = 1; k <= N; k++) {
+    const ph = theta - k * D, c = Math.cos(ph), sn = Math.sin(ph);
+    const [x0, y0] = proj(AMP * c, 0, AMP * sn), [x1, y1] = proj(-AMP * c, 0, -AMP * sn);
+    ctx.strokeStyle = `rgba(255,214,170,${(.3 * Math.pow(1 - k / N, 1.5)).toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+}
+function pins() {
+  for (let k = 0; k < NP; k++) {
+    const q = k / NP * TAU, c = Math.cos(q), s = Math.sin(q);
+    // the plane turns clockwise (θ grows), so the pins it has passed are the ones just behind it, at either end of the line;
+    // they lie knocked outward, and are stood up again once the plane is a quarter turn past
+    const behind = ((theta - q) % Math.PI + Math.PI) % Math.PI;
+    const down = behind < .5 * Math.PI, fresh = 1 - smooth(0, .12 * Math.PI, behind);
+    if (down) {
+      const [x0, y0] = proj(RP * c, 0, RP * s), [x1, y1] = proj((RP + PIN_FALL) * c, 0, (RP + PIN_FALL) * s);
+      ctx.strokeStyle = `rgba(255,214,170,${(.4 + .4 * fresh).toFixed(3)})`; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    } else {
+      const [x, y] = proj(RP * c, 0, RP * s);
+      ctx.fillStyle = 'rgba(214,224,244,.4)'; ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
+    }
+  }
+}
+
+// the clock: a small analog dial centred on the point the pendulum hangs from, showing the scene's time of day
+function drawDial(d, cx, cy, R) {
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000, min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+  const pt = (ang, r) => [cx + r * Math.sin(ang), cy - r * Math.cos(ang)];   // 0 at twelve, clockwise
+  ctx.save();
+  ctx.strokeStyle = 'rgba(244,238,226,.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+  for (let k = 0; k < 60; k++) {
+    const major = k % 5 === 0, a = k / 60 * TAU, [x0, y0] = pt(a, R - (major ? .16 : .08) * R), [x1, y1] = pt(a, R);
+    ctx.strokeStyle = major ? 'rgba(244,238,226,.8)' : 'rgba(244,238,226,.32)'; ctx.lineWidth = major ? 1.3 : 1;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  const hand = (v, len, w, col) => { const [x, y] = pt(v, len); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); };
+  hand(hr / 12 * TAU, R * .5, 2, 'rgba(244,238,226,.85)');
+  hand(min / 60 * TAU, R * .8, 1.3, 'rgba(244,238,226,.8)');
+  const [tx, ty] = pt(sec / 60 * TAU + Math.PI, R * .18), [hx, hy] = pt(sec / 60 * TAU, R * .88);
+  ctx.strokeStyle = 'rgba(255,162,74,.95)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+  ctx.restore();
+}
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const now = performance.now() / 1000, dtR = Math.min(.1, now - last); last = now;
+  const running = tk.frozen === null;
+  const dtS = running ? dtR * tk.rate : 0;                        // the Earth's time that passes this frame
+  theta += OMEGA() * dtS;                                         // the plane turns clockwise seen from above (θ grows from east toward south), at the rate of the chosen latitude
+  if (running) swingPh += dtR * TAU / SWING;                      // the swing is shown at its own speed, so it stays smooth
+  const a = ALPHA0 * Math.sin(swingPh);                           // the swing's angle from the vertical
+  const bx = L * Math.sin(a) * Math.cos(theta), bz = L * Math.sin(a) * Math.sin(theta), by = PIV - L * Math.cos(a);
+
+  W = innerWidth; H = innerHeight; const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  K = Math.min(W, H) * .21; CX = W * .5; CY = H * .13 + K * 1.8;      // the pivot sits near the top, the floor below it
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+
+  // the floor, the pins and the bob's path on the floor
+  floorRing();
+  etch();
+  if (running) trail.push({ x: bx, z: bz, t: now });
+  trail = trail.filter(p => now - p.t < TRAIL_S);
+  ctx.lineCap = 'round';
+  for (let i = 1; i < trail.length; i++) {
+    const p = trail[i - 1], q = trail[i], age = 1 - (now - q.t) / TRAIL_S;
+    const [x0, y0] = proj(p.x, 0, p.z), [x1, y1] = proj(q.x, 0, q.z);
+    ctx.strokeStyle = `rgba(255,226,186,${(.5 * age * age).toFixed(3)})`; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+  pins();
+
+  // the clock on the pivot, then the wire, the pivot and the bob
+  const [px, py] = proj(0, PIV, 0);
+  drawDial(new Date(clockT() * 1000), px, py, Math.max(34, H * .062));
+  const [qx, qy] = proj(bx, by, bz), [fx, fy] = proj(bx, 0, bz);
+  ctx.strokeStyle = 'rgba(214,224,244,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke();
+  ctx.strokeStyle = 'rgba(214,224,244,.18)'; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(fx, fy); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(214,224,244,.5)'; ctx.beginPath(); ctx.arc(px, py, 2.2, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(214,224,244,.12)'; ctx.beginPath(); ctx.ellipse(fx, fy, 6, 3, 0, 0, TAU); ctx.fill();   // its shadow on the floor
+  const r = Math.max(8, K * .085), g = ctx.createRadialGradient(qx, qy, 0, qx, qy, r * 2.4);
+  g.addColorStop(0, 'rgba(255,246,226,1)'); g.addColorStop(.3, 'rgba(255,226,186,.55)'); g.addColorStop(1, 'rgba(255,226,186,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(qx, qy, r * 2.4, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#fff6e6'; ctx.beginPath(); ctx.arc(qx, qy, r * .45, 0, TAU); ctx.fill();
+
+  // the readings
+  if (ts - hudT > 400 || hudT === 0) { hudT = ts; renderData(); }
+  updateClock(new Date(clockT() * 1000));
+  if (devOn) devEl.innerHTML = `t ${simT().toFixed(0)} · ×${tk.rate}${tk.frozen !== null ? ' · PAUSED' : ''}<br>latitude ${lat.toFixed(1)}° · plane ${bearing().toFixed(0)}° from north<br>space pause · [ ] speed · ← → latitude · d hide`;
+}
+
+// ---- the readings and the clock
+let hudT = 0, devOn = qs.has('dev');
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+if (devOn) devEl.style.display = 'block';
+dataEl.innerHTML = `<div class="head"><span>THE PLANE</span><span id="hs"></span></div>` +
+  ['LATITUDE', 'PRECESSION PERIOD', 'TURNS EACH HOUR', 'PLANE FROM NORTH', 'SWING', 'TIME-LAPSE'].map((k, i) => `<div class="row"><span class="k">${k}</span><span class="v" id="v${i}"></span></div>`).join('') +
+  `<div class="note">A pendulum keeps its swing in one plane. The Earth turns under it, so the plane seems to turn, once every 24 h / sin φ. At the pole it takes a day; at the equator it does not turn at all.</div>`;
+const V = [0, 1, 2, 3, 4, 5].map(i => $('v' + i)), HS = $('hs');
+// the plane's bearing, clockwise from north (an undirected line, so 0 to 180): θ counts clockwise from east, and east is a bearing of 90°
+function bearing() { return ((((theta / D2R) + 90) % 180) + 180) % 180; }
+function renderData() {
+  const hp = SIDEREAL / Math.sin(lat * D2R) / 3600;
+  const noTurn = Math.sin(lat * D2R) < 1e-6;
+  HS.textContent = `${lat.toFixed(1)}° N`;
+  V[0].textContent = `${lat.toFixed(1)}° N`;
+  V[1].textContent = noTurn ? 'never' : `${hp.toFixed(1)} h`;
+  V[2].textContent = `${RATE_DEG_H().toFixed(2)}°`;
+  V[3].textContent = `${bearing().toFixed(1)}°`;
+  V[4].textContent = `${SWING.toFixed(1)} s · ${(ALPHA0 / D2R).toFixed(1)}°`;
+  V[5].textContent = tk.rate === 1 ? 'REAL TIME' : `EARTH × ${tk.rate >= 1 ? tk.rate : '1/' + Math.round(1 / tk.rate)}`;
+}
+let lastSec = -1;
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+
+// ---- controls
+let toastT = 0;
+function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1400); }
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else { tk.frozen = simT(); tk.frozenClock = nowS(); } toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 16, 3600); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : 'EARTH × ' + (tk.rate >= 1 ? tk.rate : '1/' + Math.round(1 / tk.rate))); }
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); const step = (e.shiftKey ? 1 : 5) * (k === 'ArrowRight' ? 1 : -1); lat = clamp(Math.round(lat + step), 0, 90); toast('LATITUDE ' + lat.toFixed(0) + '° N'); }
+  else if (k === 'r' || k === 'R') { tk.frozen = null; tk.rate = 1; setSim(nowS()); theta = OMEGA() * nowS(); trail = []; toast('REAL TIME'); }
+  else if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+});
+let idleT = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 4000); };
+['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+wake();
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body></html>
