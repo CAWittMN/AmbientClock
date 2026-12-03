@@ -246,8 +246,9 @@ const $ = id => document.getElementById(id);
 //  read from the system clock every frame, so the picture can never drift: leave the window open
 //  for three years and it is still right. ?date=2026-03-20T12:00Z starts elsewhere, ?speed=N runs fast.
 // =====================================================================
-const tk = { base: Date.now(), sim: Date.now(), rate: +qs.get('speed') || 1, frozen: qs.has('freeze'), glide: null };
+const tk = { base: Date.now(), sim: Date.now(), rate: +qs.get('speed') || 1, frozen: qs.has('freeze'), glide: null, liveHold: false };
 if (qs.has('date')) { const d = Date.parse(qs.get('date')); if (!isNaN(d)) tk.sim = d; }
+tk.liveHold = tk.frozen && tk.rate === 1 && !qs.has('date');
 // The ephemeris (Standish elements) is good for 1800-2050, so that is the span the controls allow.
 const MIN_MS = Date.UTC(1800, 0, 1), MAX_MS = Date.UTC(2050, 11, 31, 23, 59, 59);
 const easeIO = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
@@ -263,7 +264,10 @@ const simMs = () => {
   }
   return tk.frozen ? tk.sim : tk.sim + (Date.now() - tk.base) * tk.rate;
 };
-const setSim = ms => { tk.glide = null; tk.sim = clamp(ms, MIN_MS, MAX_MS); tk.base = Date.now(); };
+// Pausing freezes the planets, not the clock: if the picture was showing the present when it was paused, the clock keeps
+// real time (and resuming returns to the present). Away from the present, the clock is the simulated moment.
+const clockMs = () => tk.frozen && tk.liveHold ? Date.now() : simMs();
+const setSim = ms => { tk.glide = null; tk.liveHold = false; tk.sim = clamp(ms, MIN_MS, MAX_MS); tk.base = Date.now(); };
 function glideToNow() {
   const from = simMs(), gap = Math.abs(Date.now() - from);
   if (gap < 1500 && tk.rate === 1 && !tk.frozen) { toast('REAL TIME'); return; }
@@ -512,7 +516,7 @@ const wk = new Float64Array(3);
 let frameNo = 0;
 let state = null;     // latest ephemeris snapshot (also drives the HUD)
 
-function frame2D(now, t, simDate) {
+function frame2D(now, t, simDate, clockDate) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   elev = (36 + 1.4 * Math.sin(t * TAU / 150)) * D2R; sE = Math.sin(elev); cE = Math.cos(elev);
@@ -545,12 +549,12 @@ function frame2D(now, t, simDate) {
 
   // ---- the clock, lying in the plane of the ecliptic with the Sun as its hub
   drawDial(now);
-  const d = simDate instanceof Date ? simDate : new Date(simDate);
+  const d = new Date(clockDate);
   const se = d.getSeconds() + d.getMilliseconds() / 1000, mf = d.getMinutes() + se / 60, hf = (d.getHours() % 12) + mf / 60;
   hand(hf * TAU / 12, .56, 2.6, .8, .06, '#f3ede2');
   hand(mf * TAU / 60, .86, 1.8, .55, .07, '#f3ede2');
-  const sf = se % 1, tick = tk.rate > 2 || tk.frozen ? sf * 6 : 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
-  const sa = ((Math.floor(se) - (tk.rate > 2 || tk.frozen ? 0 : 1)) * 6 + tick) * D2R;
+  const sf = se % 1, tick = tk.rate > 2 || (tk.frozen && !tk.liveHold) ? sf * 6 : 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  const sa = ((Math.floor(se) - (tk.rate > 2 || (tk.frozen && !tk.liveHold) ? 0 : 1)) * 6 + tick) * D2R;
   hand(sa, .94, 1.0, .8, .09, '#ffa24a');
 
   // ---- bodies, far to near
@@ -787,11 +791,11 @@ function frame(ts) {
   requestAnimationFrame(frame);
   if (ts - last < 1000 / 30 - 2) return;
   const dt = ts - last; last = ts; if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
-  const t = ts / 1000, ms = simMs(), d = new Date(ms);
+  const t = ts / 1000, ms = simMs(), d = new Date(ms), cms = clockMs();
   spinAng = ((ms / 1000) * TAU / (25.38 * 86400)) % TAU;          // the Sun's real sidereal-ish rotation, a turn in 25.4 days
-  frame2D(ts, t, ms);
+  frame2D(ts, t, ms, cms);
   if ((frameN++ & 7) === 0) { updateLabelsAndTable(d); updateYear(ms); updateWhen(ms); }
-  updateClock(d);
+  updateClock(new Date(cms));
   if (gl) {
     gl.uniform2f(uni.uRes, glc.width, glc.height); gl.uniform1f(uni.uTime, t); gl.uniform1f(uni.uSunR, .022); gl.uniform1f(uni.uSpin, spinAng);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -803,7 +807,7 @@ addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
   const k = e.key;
   if (k === 'd') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
-  else if (k === ' ') { e.preventDefault(); if (tk.frozen) { tk.frozen = false; setSim(tk.sim); } else { tk.sim = simMs(); tk.glide = null; tk.frozen = true; } toast(tk.frozen ? 'PAUSED' : fmtRate(tk.rate)); }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen) { tk.frozen = false; setSim(tk.liveHold ? Date.now() : tk.sim); tk.liveHold = false; } else { tk.liveHold = !tk.glide && tk.rate === 1 && Math.abs(simMs() - Date.now()) < 2000; tk.sim = simMs(); tk.glide = null; tk.frozen = true; } toast(tk.frozen ? 'PAUSED' : fmtRate(tk.rate)); }
   else if (k === 'ArrowRight' || k === 'ArrowLeft') { const s = (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 30.4375 : 1) * 86400000; setSim(simMs() + s); }
   else if (k === '[' || k === ']') { const i = SPEEDS.indexOf(tk.rate), j = clamp((i < 0 ? 0 : i) + (k === ']' ? 1 : -1), 0, SPEEDS.length - 1); const v = simMs(); tk.rate = SPEEDS[j]; setSim(v); toast(fmtRate(tk.rate)); }
   else if (k === 'r' || k === 'R') glideToNow();

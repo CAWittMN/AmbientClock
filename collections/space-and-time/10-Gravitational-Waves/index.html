@@ -108,6 +108,7 @@ const FRING = WR / TAU / MS;                                            // ringd
 // ---- time: the loop runs on the clock; the picture is a pure function of the loop's moment
 let off = 0, paused = null, frozen = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : null;
 const nowS = () => frozen !== null ? frozen : paused !== null ? paused : Date.now() / 1000 + off;
+const clockS = () => frozen !== null ? frozen : Date.now() / 1000;      // the time of day is always real; pause only holds the inspiral
 
 // ---- WebGL: one full-screen shader for the ripples ------------------------------------------
 const glc = $('gl'), ovc = $('ov'), ov = ovc.getContext('2d');
@@ -360,13 +361,13 @@ function frame() {
   const fadeIn = smooth(0, 1.2, s), fadeOut = 1 - smooth(INS - 1.2, INS, s);
   const fade = fadeIn * fadeOut;
   drawRings(s * MPS, fadeIn);
-  drawDial(new Date(t * 1000), 1);
+  drawDial(new Date(clockS() * 1000), 1);
   if (fade > 0) drawBodies(s, fade);
   drawFlash(s);
   drawAxis(s, 1);
 
   if (Math.floor(t * 4) !== hudT) { hudT = Math.floor(t * 4); renderData(s); }
-  updateClock(new Date(t * 1000));
+  updateClock(new Date(clockS() * 1000));
   if (devOn) devEl.innerHTML = `loop ${s.toFixed(2)} s of ${LOOP} · τ ${(s * MPS).toFixed(0)} M of ${TM.toFixed(0)} M<br>a ${aOf(Math.min(s, INS) * MPS).toFixed(2)} M · f ${fGW(Math.min(s, INS) * MPS).toFixed(1)} Hz<br>space pause · r real time · d hide`;
 }
 

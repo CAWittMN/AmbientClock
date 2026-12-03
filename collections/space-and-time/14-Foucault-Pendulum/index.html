@@ -76,8 +76,9 @@ const cv = $('cv'), ctx = cv.getContext('2d');
 
 // ---- time: two clocks. The Earth's turning runs at a time-lapse ([ ] speed, default 60×); the clock and dial show the real time of day.
 const nowS = () => Date.now() / 1000;
-const tk = { t0: nowS(), w0: performance.now() / 1000, rate: qs.has('speed') ? clamp(+qs.get('speed') || 60, 1 / 16, 3600) : 60, frozen: qs.has('t') ? (+qs.get('t') || nowS()) : null, frozenClock: qs.has('t') ? (+qs.get('t') || nowS()) : null };
-const clockT = () => tk.frozen !== null ? tk.frozenClock : nowS();   // the time of day: real, unless paused or frozen with ?t
+const tk = { t0: nowS(), w0: performance.now() / 1000, rate: qs.has('speed') ? clamp(+qs.get('speed') || 60, 1 / 16, 3600) : 60, frozen: qs.has('t') ? (+qs.get('t') || nowS()) : null };
+const clockFix = qs.has('t') ? (+qs.get('t') || nowS()) : null;
+const clockT = () => clockFix !== null ? clockFix : nowS();           // the time of day: always real, unless frozen with ?t
 const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
 const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
 
@@ -249,7 +250,7 @@ let toastT = 0;
 function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1400); }
 addEventListener('keydown', e => {
   const k = e.key;
-  if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else { tk.frozen = simT(); tk.frozenClock = nowS(); } toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else { tk.frozen = simT(); } toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
   else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 16, 3600); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : 'EARTH × ' + (tk.rate >= 1 ? tk.rate : '1/' + Math.round(1 / tk.rate))); }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); const step = (e.shiftKey ? 1 : 5) * (k === 'ArrowRight' ? 1 : -1); lat = clamp(Math.round(lat + step), 0, 90); toast('LATITUDE ' + lat.toFixed(0) + '° N'); }
   else if (k === 'r' || k === 'R') { tk.frozen = null; tk.rate = 1; setSim(nowS()); theta = OMEGA() * nowS(); trail = []; toast('REAL TIME'); }
