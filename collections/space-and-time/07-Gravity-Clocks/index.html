@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Gravity's Clocks — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head span:last-child{white-space:nowrap}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.2em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.22em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.07em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:4.6vmin}
+/* the depth bar: every clock on the same scale of depth as the dial */
+#tl{z-index:2;position:absolute;left:4.6vw;right:4.6vw;bottom:5.2vh;height:1px;background:var(--hair);pointer-events:none}
+#tl .lab{position:absolute;top:1.15vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);white-space:nowrap;text-shadow:0 0 4px #000}
+#tl .pm{position:absolute;bottom:0;width:1px;height:14px;background:#bfe0ff;opacity:.2;transform-origin:50% 100%}
+#tl .you{position:absolute;top:-8px;width:1px;height:17px;background:#ffb25c}
+#tl .mkl{position:absolute;bottom:1.7vmin;transform:translateX(-50%);font-size:max(8px,.74vmin);letter-spacing:.28em;white-space:nowrap;text-shadow:0 0 4px #000}
+#dev{right:4.6vw;top:5.4vh;text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+/* the extras (name, stats, controls) fade away when idle and come back when the pointer moves */
+.xtra,#tlcap{transition:opacity .7s ease!important}
+body.idle .xtra,body.idle #tlcap{opacity:0!important;transition-duration:1.6s!important}
+body.idle .xtra,body.idle .xtra *{pointer-events:none!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Gravity’s Clocks</h1>
+  <p>Every second it sends a dot. The deeper it falls, the later they arrive</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div id="tl" class="xtra"></div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+
+// =====================================================================
+//  THE PHYSICS. A clock is let go at your radius with a little sideways push, and falls into a black hole
+//  (Schwarzschild, G = c = 1, lengths and times in units of M = GM/c^2, so the horizon is at r = 2). Its angular momentum
+//  L is below the value that would keep it in orbit, so it winds round the hole and plunges in, along a true geodesic,
+//  integrated here step by step:
+//      dr/dtau = v,   dv/dtau = -1/r^2 + L^2/r^3 - 3 L^2/r^4,   dphi/dtau = L/r^2,   dt/dtau = E/(1 - 2/r)
+//  where tau is the clock's own time and t the far-away time. Every second of its own time the clock sends out one
+//  dot of light, which reaches you (hovering at RY) along a true light ray (traceRay below). The gap between dots
+//  reaches you stretched by
+//      1 + z = [(E - v k^r) / (1 - 2/r) - s b L / r^2] * sqrt(1 - 2/RY)
+//  where b is the ray's impact parameter, k^r = dr/dlambda its outward slope at the clock and s = +1 if it leaves in the
+//  direction the clock is circling (the gravitational stretch plus the Doppler stretch of the clock's fall and of its
+//  sideways motion, which at the start alone stretches the gaps by about 1.4).
+//  The clock itself is drawn where it is in the far-away frame: it never quite reaches the horizon, but creeps onto it
+//  as exp(-t/2M), its image smearing out and its light stretched past seeing. Its own time to the horizon is finite.
+// =====================================================================
+const G = 6.674e-11, C = 2.998e8, MSUN = 1.989e30;
+const MS = 0.3;                                   // GM/c^3 in seconds: sets the size of the hole so the fall takes about half a minute
+const MASS_SOL = MS * C * C * C / G / MSUN, RS_M = 2 * MS * C;
+const RY = 10;                                    // you hover at 10 M = 5 horizon radii
+const SY = Math.sqrt(1 - 2 / RY);                 // your clock's rate against far-away time
+const U_PER_T = MS * SY;                          // your seconds per unit of far-away time
+const PERIOD = 12;                                // a new clock is released every 12 of your seconds
+const DROPS = [3.4, 3.5, 3.53];                   // angular momenta of the three kinds of drop: each is let go with no inward speed, and winds one to two and a half times round the hole before it plunges (3.56 would never fall in)
+const rstar = r => r + 2 * Math.log(r / 2 - 1);
+
+function bs(arr, v) { let lo = 0, hi = arr.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m; else hi = m; } return lo; }
+
+// ---- the light from a clock to you: a true null geodesic. In u = 1/r its orbit obeys u'' = 3u^2 - u (' is d/dphi), with far-away time
+//      dt/dphi = 1 / (b u^2 (1 - 2u)). The impact parameter b is found by shooting, so the ray leaves the clock and reaches you (at RY,
+//      angle 0) the short way round. Returns samples [angle swept, r, far-away time since emission]. ----
+function traceRay(re, w0, rec) {
+  const uY = 1 / RY, ib = Math.sqrt(w0 * w0 + (1 - 2 / re) / (re * re)), f = (u, w) => [w, 3 * u * u - u, ib / (u * u * (1 - 2 * u))];
+  let u = 1 / re, w = w0, t = 0, ph = 0, n = 0;
+  if (rec) rec.push([0, re, 0]);
+  while (n++ < 60000) {
+    const du = Math.min(.004, .3 * (.5 - u)), h = Math.min(.01, du / Math.max(Math.abs(w), 1e-9));
+    const k1 = f(u, w), k2 = f(u + h / 2 * k1[0], w + h / 2 * k1[1]), k3 = f(u + h / 2 * k2[0], w + h / 2 * k2[1]), k4 = f(u + h * k3[0], w + h * k3[1]);
+    const u2 = u + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), w2 = w + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]), t2 = t + h / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
+    if (u2 <= uY) { const x = (u - uY) / (u - u2), pe = ph + h * x, te = t + (t2 - t) * x; if (rec) rec.push([pe, RY, te]); return { ph: pe, t: te }; }
+    if (u2 >= .5 * (1 - 1e-7) || !isFinite(t2)) return null;            // it fell in
+    u = u2; w = w2; t = t2; ph += h;
+    if (rec) rec.push([ph, 1 / u, t]);
+  }
+  return null;
+}
+// The returned path also carries the ray's impact parameter b and its outward slope kr = dr/dlambda at the clock.
+function lightPath(re, dphi) {
+  if (re >= RY - 1e-9) return Object.assign([[0, RY, 0]], { b: 0, kr: 1 });
+  if (dphi < 1e-4) {                                                   // straight out: t = r* difference
+    const out = []; for (let i = 0; i <= 120; i++) { const x = i / 120, r = 2 + (re - 2) * Math.pow((RY - 2) / (re - 2), x); out.push([0, r, rstar(r) - rstar(re)]); }
+    return Object.assign(out, { b: 0, kr: 1 });
+  }
+  let lo = -Math.PI / 2 + 1e-9, hi = Math.PI / 2 - 1e-9;              // the ray's direction at the clock: from straight out to straight in
+  for (let it = 0; it < 44; it++) { const m = (lo + hi) / 2, r = traceRay(re, Math.tan(m)); if (!r || r.ph > dphi) hi = m; else lo = m; }
+  const rec = [], w0 = Math.tan(lo), b = 1 / Math.sqrt(w0 * w0 + (1 - 2 / re) / (re * re)); traceRay(re, w0, rec);
+  const k = dphi / rec[rec.length - 1][0]; rec.forEach(p => p[0] *= k);
+  return Object.assign(rec, { b, kr: -w0 * b });
+}
+
+function buildTraj(L) {
+  const E = Math.sqrt((1 - 2 / RY) * (1 + L * L / (RY * RY))), v0 = 0;      // let go at rest at your radius, with a sideways push
+  const f = y => { const r = y[0]; return [y[1], -1 / (r * r) + L * L / (r * r * r) - 3 * L * L / (r * r * r * r), L / (r * r), E / (1 - 2 / r)]; };
+  let y = [RY, v0, 0, 0], tau = 0;
+  const T = [], R = [], PH = [], TA = [], ZP = [], V = [];
+  const push = () => { const r = y[0]; T.push(y[3]); R.push(r); PH.push(y[2]); TA.push(tau); V.push(y[1]); ZP.push((E - y[1]) / (1 - 2 / r) * SY); };
+  push();
+  while (y[0] > 2 * (1 + 2e-4) && T.length < 40000) {
+    const h = Math.min(.02, .3 * (y[0] - 2) / Math.max(Math.abs(y[1]), 1e-3));
+    const k1 = f(y), k2 = f(y.map((a, i) => a + h / 2 * k1[i])), k3 = f(y.map((a, i) => a + h / 2 * k2[i])), k4 = f(y.map((a, i) => a + h * k3[i]));
+    y = y.map((a, i) => a + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i])); tau += h; push();
+  }
+  const n = T.length, tEnd = T[n - 1];
+  // the ticks: one every second of the clock's own time, each stretched by the exact 1 + z of its own ray
+  const ticks = [], CT = [0], CR = [];
+  for (let k = 1; k / MS < TA[n - 1]; k++) {
+    const i = bs(TA, k / MS), w = (k / MS - TA[i]) / (TA[i + 1] - TA[i] || 1), l = a => a[i] + (a[i + 1] - a[i]) * w;
+    const te = l(T), r = l(R);
+    const ph = l(PH);
+    const TAU = 2 * Math.PI, d = (((-ph) % TAU) + TAU) % TAU, dir = d <= Math.PI ? 1 : -1, ray = lightPath(r, dir > 0 ? d : TAU - d);
+    const zp = ((E - ray.kr * l(V)) / (1 - 2 / r) - dir * ray.b * L / (r * r)) * SY;
+    ticks.push({ k, te, r, ph, zp, dir, ray, A: te + ray[ray.length - 1][2] });
+    CT.push(k / MS); CR.push(zp / l(ZP));
+  }
+  // ZP is the radial stretch; between ticks the exact one is its ratio to that, interpolated in the clock's own time. The ratio
+  // goes to 1 at the horizon, where every ray that escapes leaves straight out.
+  CR.unshift(CR.length ? CR[0] : 1); CT.push(TA[n - 1]); CR.push(1);
+  const crOf = ta => { const i = bs(CT, ta), w = clamp((ta - CT[i]) / (CT[i + 1] - CT[i] || 1)); return CR[i] + (CR[i + 1] - CR[i]) * w; };
+  const at = tc => {
+    if (tc >= tEnd) { const d = tc - tEnd; return { r: 2 + (R[n - 1] - 2) * Math.exp(-d / 2), ph: PH[n - 1], zp: ZP[n - 1] * Math.exp(d / 2), tau: TA[n - 1], v: V[n - 1] }; }
+    const i = bs(T, tc), w = (tc - T[i]) / (T[i + 1] - T[i] || 1), l = (a) => a[i] + (a[i + 1] - a[i]) * w;
+    return { r: l(R), ph: l(PH), zp: l(ZP) * crOf(l(TA)), tau: l(TA), v: l(V) };
+  };
+  // when the image has faded out of sight: its light stretched about six-hundred-fold (and its last dot has arrived)
+  let tFade = null; for (let i = 0; i < n; i++) if (ZP[i] > 600) { tFade = T[i]; break; }
+  if (tFade === null) tFade = tEnd + 2 * Math.log(600 / ZP[n - 1]);
+  return { L, E, at, ticks, tEnd, tauEnd: TA[n - 1], life: Math.max(tFade * U_PER_T + 1.2, ...ticks.map(q => q.A * U_PER_T + 1)) };
+}
+const TRAJ = DROPS.map(buildTraj);
+
+// =====================================================================
+//  TIME. Clock number k is released at k * PERIOD seconds of your time, so what's on screen is a pure function of the time
+// =====================================================================
+const nowS = () => Date.now() / 1000;
+const tk = { t0: nowS(), w0: performance.now() / 1000, rate: 1, frozen: qs.has('t') ? (+qs.get('t') || nowS()) : null };
+const simT = () => tk.frozen !== null ? tk.frozen : tk.t0 + (performance.now() / 1000 - tk.w0) * tk.rate;
+const setSim = v => { tk.t0 = v; tk.w0 = performance.now() / 1000; if (tk.frozen !== null) tk.frozen = v; };
+const trajOf = k => TRAJ[((k % 3) + 3) % 3];
+const MAXLIFE = Math.max(...TRAJ.map(t => t.life));
+
+// =====================================================================
+//  GEOMETRY. The middle is the hole, its edge the horizon. The distance from the middle is linear in r, the rim is your
+//  radius, you sit at six o'clock, and the clocks start there.
+// =====================================================================
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 1, CX = 0, CY = 0, R = 0, RH = 0, statik = null, sprites = null;
+// the dial is the Schwarzschild radius itself: the distance from the middle is r, so the picture is the true geometry and the speed of
+// light on it is dr/dt = 1 - 2M/r, slow in the well and approaching c far away
+const frOf = r => clamp((r - 2) / (RY - 2));
+const radOf = r => RH + (R - RH) * frOf(r);
+const posOf = (r, ph) => { const a = Math.PI + ph, rr = radOf(r); return [CX + rr * Math.sin(a), CY - rr * Math.cos(a), a]; };
+// ---- the paths of the dots: each tick's light ray, drawn on the dial, with the far-away time it reaches each point. Seen from far away,
+//      light climbing out of the well moves slower (dr/dt = 1 - 2M/r for light going straight out), and the dots do so on the dial. ----
+function buildPaths() {
+  TRAJ.forEach(tr => tr.ticks.forEach(tk2 => {
+    const pts = tk2.ray.map(([sw, r]) => { const [x, y] = posOf(r, tk2.ph + tk2.dir * sw); return [x - CX, y - CY]; });
+    const tt = new Float64Array(tk2.ray.map(p => p[2] * U_PER_T)), cum = new Float32Array(pts.length);
+    for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    tk2.path = { pts, cum, tt, L: cum[cum.length - 1] };
+    tk2.ue = tk2.te * U_PER_T; tk2.ua = tk2.A * U_PER_T;
+  }));
+}
+function pointAt(path, s) {
+  const c = path.cum; if (s <= 0) return path.pts[0]; if (s >= path.L) return path.pts[path.pts.length - 1];
+  const i = bs(c, s), w = (s - c[i]) / (c[i + 1] - c[i] || 1), a = path.pts[i], b = path.pts[i + 1];
+  return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w];
+}
+const sAt = (path, du) => { const T = path.tt; if (du <= 0) return 0; if (du >= T[T.length - 1]) return path.L; const i = bs(T, du), w = (du - T[i]) / (T[i + 1] - T[i] || 1); return path.cum[i] + (path.cum[i + 1] - path.cum[i]) * w; };
+const lightColour = z => { const k = smooth(0, 3, Math.max(0, z)); return [mix(206, 255, k), mix(230, 96, k), mix(255, 52, k)]; };
+
+// ---- sprites: a soft glow and a JWST-style diffraction star ----
+function makeSprites() {
+  const g = document.createElement('canvas'); g.width = g.height = 128; const gx = g.getContext('2d');
+  let gr = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.12, 'rgba(255,255,255,.55)'); gr.addColorStop(.35, 'rgba(255,255,255,.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+  const s = document.createElement('canvas'); s.width = s.height = 256; const sx = s.getContext('2d');
+  const spike = (ang, len, w, a) => {
+    sx.save(); sx.translate(128, 128); sx.rotate(ang);
+    const lg = sx.createLinearGradient(0, 0, len, 0); lg.addColorStop(0, `rgba(255,255,255,${a})`); lg.addColorStop(.25, `rgba(255,255,255,${a * .35})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    sx.fillStyle = lg; sx.beginPath(); sx.moveTo(0, -w); sx.lineTo(len, 0); sx.lineTo(0, w); sx.closePath(); sx.fill(); sx.restore();
+  };
+  for (let k = 0; k < 6; k++) spike(-Math.PI / 2 + k * Math.PI / 3, 126, 1.5, .95);
+  spike(0, 52, 1.1, .5); spike(Math.PI, 52, 1.1, .5);
+  gr = sx.createRadialGradient(128, 128, 0, 128, 128, 26);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  sx.fillStyle = gr; sx.fillRect(0, 0, 256, 256);
+  return { glow: g, star: s };
+}
+const tintCache = new Map();
+function tinted(name, hex) {
+  const key = name + hex; let c = tintCache.get(key);
+  if (!c) {
+    const src = sprites[name]; c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const x = c.getContext('2d');
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = hex; x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'destination-in'; x.drawImage(src, 0, 0); tintCache.set(key, c);
+  }
+  return c;
+}
+function rngf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const fmtInt = n => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+// ---- the static layer: the deep field, the depth rings and the dial ----
+const RINGS = [{ k: 1.5, t: 'PHOTON SPHERE · 1.5 RS' }, { k: 3, t: 'INNERMOST ORBIT · 3 RS' }];
+function buildStatic() {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d');
+  x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = x.createRadialGradient(CX, CY, 0, CX, CY, Math.hypot(W, H) * .55);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(.5, '#050810'); g.addColorStop(1, '#010206');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const rnd = rngf(23);
+  for (let i = 0; i < 24; i++) {
+    const px0 = rnd() * W, py0 = rnd() * H, rr = (.12 + rnd() * .22) * H, h = rnd() < .5 ? '110,140,220' : '200,150,110';
+    const gg = x.createRadialGradient(px0, py0, 0, px0, py0, rr); gg.addColorStop(0, `rgba(${h},${.02 + rnd() * .018})`); gg.addColorStop(1, `rgba(${h},0)`);
+    x.fillStyle = gg; x.fillRect(px0 - rr, py0 - rr, rr * 2, rr * 2);
+  }
+  const pal = ['#bcd8ff', '#dce9ff', '#ffffff', '#fff1da', '#ffd9a8', '#ffb98a'];
+  for (let i = 0; i < 1250; i++) {
+    const sx0 = rnd() * W, sy0 = rnd() * H, m = Math.pow(rnd(), 3.2), r = (.35 + m * 1.2) * U;
+    x.globalAlpha = .25 + .75 * m; x.fillStyle = pal[(rnd() * pal.length) | 0];
+    x.beginPath(); x.arc(sx0, sy0, r, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1; x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 9; i++) {
+    const sx0 = rnd() * W, sy0 = rnd() * H, sz = (26 + rnd() * 60) * U, sp = [tinted('star', '#c6e2ff'), tinted('star', '#fff6ea'), tinted('star', '#ffd9a8')][(rnd() * 3) | 0];
+    if (Math.hypot(sx0 - CX, sy0 - CY) < R * 1.02) continue;
+    x.globalAlpha = .12 + rnd() * .16; x.drawImage(sp, sx0 - sz, sy0 - sz, sz * 2, sz * 2);
+  }
+  x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  // dashed rings of depth, with their labels
+  x.font = `500 ${Math.max(8, 8.2 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${1.6 * U}px`;
+  RINGS.forEach(gr => {
+    const rr = radOf(gr.k * 2);
+    x.strokeStyle = 'rgba(190,210,245,.14)'; x.lineWidth = U; x.setLineDash([1.5 * U, 5 * U]);
+    x.beginPath(); x.arc(CX, CY, rr, 0, TAU); x.stroke(); x.setLineDash([]);
+    const a = 2.45, tx = CX + rr * Math.sin(a), ty = CY - rr * Math.cos(a);
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.strokeStyle = 'rgba(0,0,0,.9)'; x.lineWidth = 3.2 * U; x.strokeText(gr.t, tx + 6 * U, ty - 3 * U);
+    x.fillStyle = 'rgba(200,218,248,.6)'; x.fillText(gr.t, tx + 6 * U, ty - 3 * U);
+  });
+  // the dial: your clock, pivoting on the hole
+  x.strokeStyle = 'rgba(244,238,226,.28)'; x.lineWidth = U; x.beginPath(); x.arc(CX, CY, R, 0, TAU); x.stroke();
+  for (let i = 0; i < 60; i++) {
+    const a = i * TAU / 60, major = i % 5 === 0, len = major ? .026 : .011, s = Math.sin(a), cc = -Math.cos(a);
+    x.strokeStyle = major ? 'rgba(244,238,226,.85)' : 'rgba(244,238,226,.3)'; x.lineWidth = (major ? 1.5 : .8) * U;
+    x.beginPath(); x.moveTo(CX + s * R, CY + cc * R); x.lineTo(CX + s * R * (1 - len), CY + cc * R * (1 - len)); x.stroke();
+  }
+  x.fillStyle = 'rgba(244,238,226,.58)'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `200 ${Math.max(12, 1.9 * Math.min(W, H) / 100)}px -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif`;
+  for (let i = 1; i <= 12; i++) { const a = i * TAU / 12; x.fillText(i, CX + Math.sin(a) * R * .93, CY - Math.cos(a) * R * .93); }
+  // annotations
+  x.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in x) x.letterSpacing = `${2.4 * U}px`;
+  x.fillStyle = 'rgba(255,196,130,.66)'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillText(`BLACK HOLE · ${fmtInt(Math.round(MASS_SOL / 1000) * 1000)} SOLAR MASSES · HORIZON ${fmtInt(Math.round(2 * RS_M / 1e3 / 1e4) * 1e4)} KM ACROSS`, CX, CY - R - 12 * U);
+  x.textAlign = 'left'; x.fillStyle = 'rgba(200,220,255,.46)';
+  x.fillText('◂ YOU · THE CLOCKS START HERE', CX + 20 * U, CY + R + U);
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  statik = c;
+}
+
+// ---- the hole itself ----
+function drawBody() {
+  ctx.fillStyle = 'rgba(0,0,0,1)'; ctx.beginPath(); ctx.arc(CX, CY, RH, 0, TAU); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = .4; ctx.drawImage(tinted('glow', '#ff9a4a'), CX - RH * 1.6, CY - RH * 1.6, RH * 3.2, RH * 3.2); ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(255,200,140,.6)'; ctx.lineWidth = 1.4 * U; ctx.beginPath(); ctx.arc(CX, CY, RH, 0, TAU); ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+// ---- overlay helpers (the dial hands, as in the other scenes) ----
+function polygon(pts, color, shadow) {
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+  ctx.fillStyle = color; if (shadow) { ctx.shadowColor = 'rgba(0,0,0,.85)'; ctx.shadowBlur = shadow * DPR; }
+  ctx.fill(); ctx.shadowBlur = 0;
+}
+function hand(cx, cy, ang, len, wBase, wTip, tail, color) {
+  const dx = Math.sin(ang), dy = -Math.cos(ang), nx = -dy, ny = dx;
+  polygon([[cx - tail * dx + wBase * nx, cy - tail * dy + wBase * ny], [cx + len * dx + wTip * nx, cy + len * dy + wTip * ny],
+           [cx + len * dx - wTip * nx, cy + len * dy - wTip * ny], [cx - tail * dx - wBase * nx, cy - tail * dy - wBase * ny]], color, 5 * U);
+}
+function drawHands(d) {
+  const se = d.getSeconds() + d.getMilliseconds() / 1000, mf = d.getMinutes() + se / 60, hf = (d.getHours() % 12) + mf / 60;
+  hand(CX, CY, hf * TAU / 12, R * .60, 2.7 * U, .8 * U, R * .05, '#f3ede2');
+  hand(CX, CY, mf * TAU / 60, R * .90, 1.9 * U, .55 * U, R * .06, '#f3ede2');
+  const sf = se % 1, tick = 6 * (1 - Math.exp(-sf * 20) * Math.cos(sf * 36));
+  hand(CX, CY, ((Math.floor(se) - 1) * 6 + tick) * Math.PI / 180, R * .97, 1.0 * U, .8 * U, R * .09, '#ffa24a');
+  ctx.strokeStyle = 'rgba(243,237,226,.9)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(CX, CY, 4.2 * U, 0, TAU); ctx.stroke();
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+let lastSec = -1;
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi2 = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi2).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function fmtBig(v) {
+  if (v < 100) return v.toFixed(v < 10 ? 2 : 1);
+  const e = Math.floor(Math.log10(v)), m = v / Math.pow(10, e);
+  return m.toFixed(1) + '×10' + String(e).replace(/\d/g, c => SUP[c]);
+}
+function fmtSecs(s) { return s < 100 ? s.toFixed(s < 10 ? 2 : 1) + ' S' : s < 1e4 ? s.toFixed(0) + ' S' : fmtBig(s) + ' S'; }
+
+const ROWS = [['own', 'ITS OWN TIME'], ['you', 'YOUR TIME SINCE RELEASE'], ['depth', 'DEPTH'], ['speed', 'SPEED'], ['gap', 'ITS TICKS REACH YOU EVERY'], ['z', 'REDSHIFT z'], ['dots', 'DOTS SENT · ARRIVED']];
+dataEl.innerHTML = `<div class="head"><span id="hs"></span><span id="hn"></span></div>` +
+  ROWS.map(r => `<div class="row"><span class="k">${r[1]}</span><span class="v" id="v_${r[0]}"></span></div>`).join('') + `<div class="note" id="v_note"></div>`;
+const hv = {}; ['hs', 'hn', ...ROWS.map(r => 'v_' + r[0]), 'v_note'].forEach(id => { hv[id] = $(id); });
+const NOTES = [
+  [1e9, 'Falling. Every second of its own time it sends a dot of light your way. The dots reach you a little further apart than the clock sent them.'],
+  [4, 'Inside four horizon radii it is falling faster than a hovering rocket could follow. Its dots begin to arrive visibly further apart and redder.'],
+  [1.5, 'Inside the photon sphere. Light sent sideways from here can no longer escape; only light aimed outward gets away, stretched and late.'],
+  [1.02, 'Almost at the horizon. Seen from outside it slows and flattens. Its own clock still ticks at one second a second, but its light needs ever longer to reach you.'],
+  [0, 'Smeared onto the horizon. Seen from outside it never crosses, but its light is stretched so far that it fades out of sight. By its own clock it fell straight through.'],
+];
+const stageOf = rr => { let n = NOTES[0][1], s = 'FALLING'; if (rr < 4) { n = NOTES[1][1]; s = 'ACCELERATING'; } if (rr < 1.5) { n = NOTES[2][1]; s = 'INSIDE 1.5 RS'; } if (rr < 1.02) { n = NOTES[3][1]; s = 'AT THE HORIZON'; } if (rr < 1.0008) { n = NOTES[4][1]; s = 'ON THE HORIZON'; } return [s, n]; };
+
+// the depth bar: the clocks' images on the same scale of depth as the dial
+const tl = $('tl');
+tl.innerHTML = '<div class="lab" style="left:0;transform:none">HORIZON</div><div class="lab" style="left:100%;transform:translateX(-100%)">YOU</div>';
+const tlFocus = document.createElement('div'); tlFocus.className = 'mkl'; tlFocus.style.color = '#e6f0ff'; tl.appendChild(tlFocus);
+const youTick = document.createElement('div'); youTick.className = 'you'; youTick.style.left = '100%'; tl.appendChild(youTick);
+const pms = []; for (let i = 0; i < 8; i++) { const e = document.createElement('div'); e.className = 'pm'; e.style.opacity = 0; tl.appendChild(e); pms.push(e); }
+
+// =====================================================================
+//  LOOP
+// =====================================================================
+let last = 0, fpsAvg = 30, devOn = qs.has('dev'), toastT = 0, pinned = null, hudT = 0;
+function toast(m) { const e = $('toast'); e.textContent = m; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { e.style.opacity = 0; }, 2200); }
+
+// the clocks on screen at your time t: those released in the last MAXLIFE seconds and not yet faded
+function activeClocks(t) {
+  const out = [], k1 = Math.floor(t / PERIOD), k0 = Math.floor((t - MAXLIFE) / PERIOD);
+  for (let k = k0; k <= k1; k++) {
+    const tr = trajOf(k), u = t - k * PERIOD;
+    if (u < 0 || u > tr.life) continue;
+    const tc = u / U_PER_T, st = tr.at(tc);
+    out.push({ k, tr, u, tc, st, g: 1 / st.zp });
+  }
+  return out;
+}
+
+// The clock's face as seen from outside: it stays upright (only its hand turns, once a minute of its own time) until, near the horizon, it is bent round the hole, its width becoming arc and its
+// height squashed, until it is a thin curved smear lying along the horizon. (Local x runs along the circle round the hole,
+// local y outward.)
+function drawClockFace(c, foc, alpha) {
+  const st = c.st, [x, y, a0] = posOf(st.r, st.ph), rgb = lightColour(st.zp - 1), col = `rgb(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0})`;
+  const rad = radOf(st.r), rr = Math.max(rad, RH), rc = (foc ? 19 : 15.5) * U;
+  // how deep it is, measured by the height above the horizon on a log scale: the bending only begins within about 1.4 horizon radii
+  const close = clamp((-.38 - Math.log10(Math.max(st.r / 2 - 1, 1e-6))) / 1.6);
+  const sq = 1 - .8 * Math.pow(close, 1.5);
+  const span = Math.min(2 * rc * (1 + 9 * close * close) / rr, 6);          // the angle the face is spread across
+  const wrap = smooth(.02, .55, close);                                          // 0: the face is upright and round; 1: bent round the hole
+  const Wp = (px, py) => {
+    const rd = Math.max(RH + U, rad - py * rc * sq), an = a0 + px * span / 2, X1 = CX + rd * Math.sin(an), Y1 = CY - rd * Math.cos(an);
+    return [x + px * rc + (X1 - x - px * rc) * wrap, y + py * rc + (Y1 - y - py * rc) * wrap];
+  };
+  const line = pts => { ctx.beginPath(); pts.forEach(([px, py], i) => { const [X, Y] = Wp(px, py); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); };
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (close > .12) {                                                            // the smear's glow along the arc
+    const m = []; for (let k = 0; k <= 48; k++) m.push([-1 + 2 * k / 48, 0]);
+    ctx.globalAlpha = alpha * .5 * close; ctx.strokeStyle = col; ctx.lineWidth = Math.max(2.5 * U, rc * sq * 1.5); line(m);
+  }
+  ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.lineWidth = (foc ? 1.4 : 1.1) * U;
+  const circ = []; for (let k = 0; k <= 72; k++) { const q = k / 72 * TAU; circ.push([Math.sin(q), -Math.cos(q)]); }
+  line(circ);
+  ctx.lineWidth = U;
+  for (let k = 0; k < 12; k++) { const aa = k * TAU / 12, s1 = Math.sin(aa), c1 = -Math.cos(aa); line([[s1 * .78, c1 * .78], [s1 * .94, c1 * .94]]); }
+  const reading = st.tau * MS / 60 * TAU, hp = [];                              // its own seconds, one sweep a minute
+  for (let k = 0; k <= 6; k++) hp.push([Math.sin(reading) * .8 * k / 6, -Math.cos(reading) * .8 * k / 6]);
+  ctx.lineWidth = 1.5 * U; line(hp);
+  const [cx0, cy0] = Wp(0, 0); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx0, cy0, 1.8 * U, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  return [x, y];
+}
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - last < 1000 / 30 - 2) return;
+  const dt = ts - last; last = ts; if (dt < 1000) fpsAvg += (1000 / dt - fpsAvg) * .05;
+  const t = simT(), d = new Date();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(statik, 0, 0, W, H);
+  drawBody();
+  const yx = CX, yy = CY + R;
+  const clocks = activeClocks(t);
+  // the clock the panel follows: the one you click, or else the oldest that is still in view
+  let fc = pinned !== null ? clocks.find(c => c.k === pinned) : null;
+  if (!fc) { pinned = null; fc = clocks.find(c => c.g > .06) || clocks[clocks.length - 1] || null; }
+
+  // ---- the dots of light on their way to you ----
+  ctx.lineCap = 'round'; ctx.globalCompositeOperation = 'lighter';
+  const flash = [];
+  clocks.forEach(c => {
+    const foc = c === fc;
+    c.tr.ticks.forEach(tkk => {
+      if (tkk.ue > c.u) return;
+      const g = 1 / tkk.zp;
+      if (tkk.ua <= c.u) { const since = c.u - tkk.ua; if (since < 1 && g > .004) flash.push([g * Math.exp(-since / .22), tkk.zp]); return; }
+      if (g < .01) return;
+      const sd = sAt(tkk.path, c.u - tkk.ue), f = sd / Math.max(tkk.path.L, 1e-6), [px0, py0] = pointAt(tkk.path, sd), [qx0, qy0] = pointAt(tkk.path, Math.max(0, sd - 34 * U));
+      const x = CX + px0, y = CY + py0, x2 = CX + qx0, y2 = CY + qy0, rgb = lightColour(tkk.zp - 1);
+      const fade = smooth(0, 14 * U, sd) * (1 - smooth(.9, 1, f)), al = Math.pow(g, .45) * fade * (foc ? 1 : .8), col = `${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0}`;
+      // the tail follows the bent path
+      ctx.lineWidth = 1.6 * U; ctx.beginPath();
+      const n0 = Math.max(0, sd - 34 * U);
+      for (let q = 0; q <= 6; q++) { const [ax, ay] = pointAt(tkk.path, n0 + (sd - n0) * q / 6); q ? ctx.lineTo(CX + ax, CY + ay) : ctx.moveTo(CX + ax, CY + ay); }
+      const tg = ctx.createLinearGradient(x2, y2, x, y); tg.addColorStop(0, `rgba(${col},0)`); tg.addColorStop(1, `rgba(${col},${al * .6})`);
+      ctx.strokeStyle = tg; ctx.stroke();
+      ctx.globalAlpha = al * .5; ctx.drawImage(tinted('glow', `rgb(${col})`), x - 9 * U, y - 9 * U, 18 * U, 18 * U); ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(${col},${Math.min(1, al * 1.3)})`;
+      ctx.beginPath(); ctx.arc(x, y, (foc ? 3.4 : 2.8) * U, 0, TAU); ctx.fill();
+    });
+  });
+  ctx.lineCap = 'butt';
+  // arrivals light a flash at your position, stretched in colour like the light itself
+  flash.forEach(([I, zp]) => { const rgb = lightColour(zp - 1); ctx.fillStyle = `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},${.5 * I})`; ctx.beginPath(); ctx.arc(yx, yy, (4 + 8 * I) * U, 0, TAU); ctx.fill(); });
+
+  // ---- the track each clock has followed, as seen from outside: the spiral round the hole ----
+  clocks.forEach(c => {
+    const fin = smooth(0, 1, c.u) * (1 - smooth(c.tr.life - 2, c.tr.life, c.u)), foc = c === fc;
+    const N = Math.min(70, Math.floor(c.u / .45)); if (N < 2) return;
+    let prev = null;
+    for (let j = 0; j <= N; j++) {
+      const uu = c.u - (N - j) * .45, sa = c.tr.at(uu / U_PER_T), [qx, qy] = posOf(sa.r, sa.ph), rgb = lightColour(sa.zp - 1);
+      if (prev) {
+        const age = j / N, al = (foc ? .5 : .3) * Math.pow(age, 1.6) * Math.pow(1 / sa.zp, .3) * fin;
+        ctx.strokeStyle = `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},${al})`; ctx.lineWidth = U;
+        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(qx, qy); ctx.stroke();
+      }
+      prev = [qx, qy];
+    }
+  });
+
+  // ---- the clocks, where they are in the far-away frame ----
+  const lab = [];
+  clocks.forEach(c => {
+    const foc = c === fc, fin = smooth(0, 1, c.u) * (1 - smooth(c.tr.life - 2, c.tr.life, c.u)), al = Math.min(1, Math.pow(c.g, .3) * fin);
+    if (al < .01) return;
+    const [x, y] = drawClockFace(c, foc, (.55 + .4 * Math.exp(-((c.st.tau * MS) % 1) * 2)) * al);
+    if (foc) { ctx.globalAlpha = .55 * al; ctx.strokeStyle = 'rgb(224,238,255)'; ctx.lineWidth = U; ctx.beginPath(); ctx.arc(x, y, 26 * U, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1; }
+    lab.push([c, x, y, al, foc]);
+  });
+  ctx.globalAlpha = .85; ctx.drawImage(tinted('glow', '#ffc27a'), yx - 12 * U, yy - 12 * U, 24 * U, 24 * U); ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+
+  // ---- labels ----
+  ctx.font = `500 ${Math.max(8, 8.6 * U)}px -apple-system, "SF Pro Text", sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${1.4 * U}px`;
+  ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.textAlign = 'left';
+  const taken = [];
+  lab.sort((a, b) => (b[4] ? 1 : 0) - (a[4] ? 1 : 0)).forEach(([c, x, y, al, foc]) => {
+    if (al < .1 || frOf(c.st.r) < .12) return;
+    const text = `CLOCK ${c.k % 100 < 0 ? c.k % 100 + 100 : c.k % 100}`, w = ctx.measureText(text).width, off = 30 * U;
+    const spot = [x + (Math.sin(Math.PI + c.st.ph) >= 0 ? off : -off - w), y - 5.5 * U, w + 4 * U, 11 * U];
+    if (!foc && taken.some(r => spot[0] < r[0] + r[2] && spot[0] + spot[2] > r[0] && spot[1] < r[1] + r[3] && spot[1] + spot[3] > r[1])) return;
+    taken.push(spot);
+    ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 3 * U; ctx.strokeText(text, spot[0], y + .5 * U);
+    ctx.fillStyle = foc ? `rgba(238,246,255,${.97 * Math.min(1, al * 1.5)})` : `rgba(205,224,252,${.7 * Math.min(1, al * 1.5)})`; ctx.fillText(text, spot[0], y + .5 * U);
+  });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  drawHands(d);
+
+  // ---- the depth bar ----
+  pms.forEach((e, i) => {
+    const c = clocks[i];
+    if (!c) { e.style.opacity = 0; return; }
+    e.style.left = (frOf(c.st.r) * 100).toFixed(2) + '%';
+    e.style.opacity = (Math.min(1, Math.pow(c.g, .3) * smooth(0, 1, c.u) * (1 - smooth(c.tr.life - 2, c.tr.life, c.u))) * (c === fc ? 1 : .45)).toFixed(3);
+    e.style.height = (c === fc ? 22 : 12) + 'px'; e.style.background = c === fc ? '#ffffff' : '#bfe0ff';
+  });
+  if (fc) { tlFocus.style.left = clamp(frOf(fc.st.r) * 100, 8, 92) + '%'; tlFocus.textContent = 'CLOCK ' + ((fc.k % 100) + 100) % 100; tlFocus.style.opacity = Math.min(1, Math.pow(fc.g, .3) * 1.5); }
+  else tlFocus.style.opacity = 0;
+
+  updateClock(d);
+  if (ts - hudT > 90) { hudT = ts; renderData(fc, clocks.length); }
+  if (devOn) devEl.innerHTML = `t ${t.toFixed(3)} s · ×${tk.rate}${tk.frozen !== null ? ' · PAUSED' : ''}<br>${fpsAvg.toFixed(0)} fps · ${cv.width}×${cv.height} · ${clocks.length} clocks · M ${MS} s · ${MASS_SOL.toFixed(0)} suns<br>space pause · [ ] speed · r real time · click a clock to follow it · d hide`;
+}
+
+function renderData(c, n) {
+  if (!c) { hv.hs.textContent = 'WAITING FOR THE NEXT DROP'; hv.hn.textContent = ''; return; }
+  const st = c.st, rr = st.r / 2, [stage, note] = stageOf(rr);
+  const ticksOut = c.tr.ticks.filter(k => k.ue <= c.u), arrived = ticksOut.filter(k => k.ua <= c.u).length;
+  const speed = Math.sqrt(Math.max(0, 1 - (1 - 2 / st.r) / (c.tr.E * c.tr.E)));
+  hv.hs.innerHTML = `CLOCK ${((c.k % 100) + 100) % 100} · <b>${stage}</b>`; hv.hn.textContent = n + ' IN VIEW';
+  hv.v_own.textContent = 'T+ ' + fmtSecs(st.tau * MS);
+  hv.v_you.textContent = fmtSecs(c.u);
+  hv.v_depth.textContent = rr < 10 ? rr.toFixed(rr < 1.1 ? 4 : 2) + ' RS' : rr.toFixed(1) + ' RS';
+  hv.v_speed.textContent = speed.toFixed(3) + ' C';
+  hv.v_gap.textContent = fmtSecs(st.zp * 1);
+  hv.v_z.textContent = fmtBig(st.zp - 1);
+  hv.v_dots.textContent = `${ticksOut.length} · ${arrived}`;
+  if (hv.v_note.dataset.s !== stage) { hv.v_note.dataset.s = stage; hv.v_note.textContent = note; }
+}
+
+function resize() {
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2); U = clamp(H / 1080, .6, 2.6);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  CX = W / 2; CY = H / 2; R = Math.min(.44 * H, .47 * W / 2); RH = .1 * R;
+  sprites = sprites || makeSprites();
+  buildStatic(); buildPaths();
+}
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+  else if (k === ' ') { e.preventDefault(); if (tk.frozen !== null) { const v = tk.frozen; tk.frozen = null; setSim(v); } else tk.frozen = simT(); toast(tk.frozen !== null ? 'PAUSED' : 'RUNNING'); }
+  else if (k === '[' || k === ']') { const v = simT(); tk.rate = clamp(tk.rate * (k === ']' ? 2 : .5), 1 / 64, 64); setSim(v); toast(tk.rate === 1 ? 'REAL TIME' : '×' + (tk.rate < 1 ? '1/' + Math.round(1 / tk.rate) : tk.rate)); }
+  else if (k === 'r' || k === 'R') { tk.rate = 1; tk.frozen = null; setSim(nowS()); toast('REAL TIME'); }
+});
+cv.addEventListener('click', e => {                                // click a clock to follow it
+  const cl = activeClocks(simT()); let best = null, bd = 40 * U;
+  cl.forEach(c => { const [x, y] = posOf(c.st.r, c.st.ph), dd = Math.hypot(e.clientX - x, e.clientY - y); if (dd < bd) { bd = dd; best = c; } });
+  if (best) pinned = best.k;
+});
+if (devOn) { devEl.style.display = 'block'; window.GC = { TRAJ, frOf, U_PER_T, get g() { return { CX, CY, R, RH }; } }; }
+resize();
+addEventListener('resize', resize);
+requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Idle: after a few seconds without the pointer or keys, the extras fade out; any movement brings them back.
+// They stay while the pointer is over them, a button is held, or a field has focus.
+(() => {
+  const IDLE_MS = 4000, FOCUS_MS = 20000, b = document.body;
+  let timer = 0, down = false, lastWake = performance.now();
+  const inUse = () => down || !!b.querySelector('.xtra:hover')
+    || (document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.xtra') && performance.now() - lastWake < FOCUS_MS);
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (inUse()) arm(); else b.classList.add('idle'); }, IDLE_MS); };
+  const wake = () => { lastWake = performance.now(); b.classList.remove('idle'); arm(); };
+  ['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+  addEventListener('pointerdown', () => { down = true; wake(); }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(e => addEventListener(e, () => { down = false; arm(); }, { passive: true }));
+  arm();
+})();
+</script>
+</body></html>

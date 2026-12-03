@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Half-Life — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .head b{font-weight:500;color:var(--ink);letter-spacing:.16em}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.2em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.06em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:6vmin}
+#padnote{right:4.6vw;top:5.4vh;font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);text-align:right;line-height:1.9}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#toast.on{opacity:1}
+#dev{right:4.6vw;top:calc(5.4vh + 9vmin);text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+.xtra{transition:opacity .7s ease!important}
+body.idle .xtra{opacity:0!important;transition-duration:1.6s!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Half-Life</h1>
+  <p>Every atom has the same chance each second</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div class="hud xtra" id="padnote">SPACE PAUSE · R REAL TIME<br>D DEV</div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<!-- ============================================================================================
+     HALF-LIFE. A lattice of atoms, each one a nucleus that can decay. An atom has no memory: in any
+     second it has the same chance of going, so the decay time of each atom is drawn once, as
+     τ = −T½ · log₂(u) for a uniform u. Then P(τ > t) = 2^(−t/T½) exactly, and the number still
+     standing follows N(t) = N₀ · 2^(−t/T½). The draws are a hash of the atom's number and the cycle,
+     so the scene needs no stored state: a moment in time always shows the same sample.
+     The graph is the measured count (a staircase, one step per decay) over the ideal curve.
+     ============================================================================================ -->
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+// ---- the sample: the half-life is shown in real seconds (?half= sets it); the sample is prepared again every eight half-lives
+const HALF = qs.has('half') ? clamp(+qs.get('half') || 24, 4, 600) : 24;
+const CYCLE_HALF = 8;                                          // after 8 half-lives, 0.4 % of the atoms are left: the sample is prepared again
+const CYCLE = HALF * CYCLE_HALF;
+const COLS = 60, ROWS = 40, N = COLS * ROWS;
+const LAM = Math.LN2 / HALF;                                    // the decay constant: the chance per second that any one atom goes
+const FLASH = .9;                                               // seconds a decay stays visible
+const FADE = 1.2;                                               // seconds the sample takes to appear and to leave
+
+const frozen = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : null;
+let paused = null;                                              // a moment we paused on, if any
+let t0 = Date.now() / 1000, w0 = performance.now() / 1000;
+const nowS = () => paused !== null ? paused : frozen !== null ? frozen : t0 + (performance.now() / 1000 - w0);
+
+// ---- the decay times: one hash per atom per sample, so the sample is the same every time it is shown
+function hash(n) {
+  n = Math.imul(n ^ (n >>> 16), 0x7feb352d); n = Math.imul(n ^ (n >>> 15), 0x846ca68b); n ^= n >>> 16;
+  return ((n >>> 0) + .5) / 4294967296;                        // strictly between 0 and 1
+}
+const tau = new Float64Array(N);                                // the decay time of each atom, in seconds from the start of its sample
+let sorted = new Float64Array(N), sampleIdx = -1;
+function prepare(c) {
+  sampleIdx = c;
+  for (let i = 0; i < N; i++) tau[i] = -HALF * Math.log2(hash(c * N + i + 1));
+  sorted = Float64Array.from(tau).sort();
+}
+// how many decays have happened by time t (binary search on the sorted times)
+function decayed(t) { let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] <= t) lo = m + 1; else hi = m; } return lo; }
+
+// ---- layout (all in fractions of the window)
+let W = 0, H = 0, dpr = 1;
+let lx0, lx1, ly0, ly1, cell, gx0, gx1, gy0, gy1;
+function layout() {
+  lx0 = W * .2; lx1 = W * .8; ly0 = H * .15; ly1 = H * .6;
+  cell = Math.min((lx1 - lx0) / COLS, (ly1 - ly0) / ROWS);
+  lx0 = W * .5 - cell * COLS * .5; ly0 = (H * .15 + H * .6) * .5 - cell * ROWS * .5;
+  gx0 = W * .3; gx1 = W * .7; gy0 = H * .72; gy1 = H * .86;      // the graph: bottom centre
+}
+
+// ---- drawing
+function drawLattice(tc, fade) {
+  const r = cell * .2;
+  for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
+    const i = row * COLS + col;
+    const x = lx0 + (col + .5) * cell, y = ly0 + (row + .5) * cell;
+    const dt = tc - tau[i];
+    if (tau[i] > tc) {                                          // still standing: a bright nucleus
+      ctx.fillStyle = `rgba(208,226,255,${(.9 * fade).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, r * 1.25, 0, TAU); ctx.fill();
+    } else {
+      ctx.strokeStyle = `rgba(214,224,244,${(.13 * fade).toFixed(3)})`; ctx.lineWidth = 1;   // gone: a faint ring
+      ctx.beginPath(); ctx.arc(x, y, r * .9, 0, TAU); ctx.stroke();
+      if (dt < FLASH) {                                         // it has just decayed: a warm ring that spreads and fades
+        const f = 1 - dt / FLASH;
+        ctx.strokeStyle = `rgba(255,208,156,${(.85 * f * fade).toFixed(3)})`; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.arc(x, y, r * (1.2 + 4 * (1 - f)), 0, TAU); ctx.stroke();
+      }
+    }
+  }
+}
+function drawGraph(tc, fade) {
+  const X = t => gx0 + (gx1 - gx0) * clamp(t / CYCLE), Y = v => gy1 - (gy1 - gy0) * clamp(v);
+  // grid: each half-life, and the fractions ½ ¼ ⅛ on the vertical
+  ctx.font = `${Math.max(9, H * .0115)}px -apple-system, Helvetica Neue, sans-serif`; ctx.textBaseline = 'middle';
+  ctx.strokeStyle = `rgba(214,224,244,${(.12 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  [.5, .25, .125].forEach((v, k) => {
+    ctx.beginPath(); ctx.moveTo(gx0, Y(v)); ctx.lineTo(gx1, Y(v)); ctx.stroke();
+    ctx.fillStyle = `rgba(214,224,244,${(.4 * fade).toFixed(3)})`; ctx.textAlign = 'right';
+    ctx.fillText(['½', '¼', '⅛'][k], gx0 - 8, Y(v));
+  });
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let k = 1; k <= CYCLE_HALF; k++) {
+    const x = X(k * HALF);
+    ctx.strokeStyle = `rgba(214,224,244,${(.08 * fade).toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(x, gy1); ctx.lineTo(x, gy1 + 5); ctx.stroke();
+    ctx.fillStyle = `rgba(214,224,244,${(.4 * fade).toFixed(3)})`; ctx.fillText(String(k), x, gy1 + 8);
+  }
+  ctx.fillStyle = `rgba(214,224,244,${(.34 * fade).toFixed(3)})`; ctx.textAlign = 'left';
+  ctx.fillText('HALF-LIVES', gx0, gy1 + 8 + Math.max(9, H * .0115) * 1.4);
+  // the ideal curve, dashed
+  ctx.setLineDash([3, 5]); ctx.strokeStyle = `rgba(214,224,244,${(.32 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let s = 0; s <= 120; s++) { const t = CYCLE * s / 120; const x = X(t), y = Y(Math.pow(2, -t / HALF)); s ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke(); ctx.setLineDash([]);
+  // the measured count: one step for each decay so far
+  const m = decayed(tc);
+  ctx.strokeStyle = `rgba(255,214,170,${(.9 * fade).toFixed(3)})`; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(X(0), Y(1));
+  for (let k = 0; k < m; k++) { ctx.lineTo(X(sorted[k]), Y((N - k) / N)); ctx.lineTo(X(sorted[k]), Y((N - k - 1) / N)); }
+  ctx.lineTo(X(tc), Y((N - m) / N));
+  ctx.stroke();
+  // the present moment
+  ctx.strokeStyle = `rgba(214,224,244,${(.3 * fade).toFixed(3)})`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(tc), gy0 - 2); ctx.lineTo(X(tc), gy1 + 2); ctx.stroke();
+  ctx.fillStyle = `rgba(214,224,244,${(.5 * fade).toFixed(3)})`; ctx.beginPath(); ctx.arc(X(tc), Y((N - m) / N), 2.2, 0, TAU); ctx.fill();
+}
+
+// the clock: an analog dial centred on the lattice showing the scene's time of day. The face goes behind the atoms and
+// the hands over them (with a dark edge), or the 2400 bright dots would hide them.
+function drawDial(d, cx, cy, R, a, hands) {
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000, min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+  const pt = (ang, r) => [cx + r * Math.sin(ang), cy - r * Math.cos(ang)];   // 0 at twelve, clockwise
+  const al = v => (v * a).toFixed(3);
+  ctx.save();
+  if (!hands) {
+    ctx.strokeStyle = `rgba(244,238,226,${al(.4)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.stroke();
+    for (let k = 0; k < 60; k++) {
+      const major = k % 5 === 0, ang = k / 60 * TAU, [x0, y0] = pt(ang, R - (major ? .1 : .05) * R), [x1, y1] = pt(ang, R);
+      ctx.strokeStyle = `rgba(244,238,226,${al(major ? .8 : .32)})`; ctx.lineWidth = major ? 1.4 : 1;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    ctx.restore(); return;
+  }
+  ctx.lineCap = 'round';
+  const line = (x0, y0, x1, y1, w, col) => {
+    ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = w + 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  };
+  const hand = (v, len, w, col) => { const [x, y] = pt(v, len); line(cx, cy, x, y, w, col); };
+  hand(hr / 12 * TAU, R * .5, 2.4, `rgba(244,238,226,${al(.9)})`);
+  hand(min / 60 * TAU, R * .8, 1.6, `rgba(244,238,226,${al(.85)})`);
+  const [tx, ty] = pt(sec / 60 * TAU + Math.PI, R * .18), [hx, hy] = pt(sec / 60 * TAU, R * .88);
+  line(tx, ty, hx, hy, 1.1, `rgba(255,162,74,${al(.95)})`);
+  ctx.fillStyle = `rgba(255,162,74,${al(.95)})`; ctx.beginPath(); ctx.arc(cx, cy, 2.5, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+// ---- readings
+let hudT = 0, devOn = qs.has('dev'), lastSec = -1;
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+if (devOn) devEl.style.display = 'block';
+const ROWS_H = ['HALF-LIFE', 'ELAPSED', 'STILL STANDING', 'DECAYS SO FAR', 'DECAY RATE', 'SAMPLE'];
+dataEl.innerHTML = `<div class="head"><span>THE SAMPLE</span><span id="hs"></span></div>` +
+  ROWS_H.map((k, i) => `<div class="row"><span class="k">${k}</span><span class="v" id="v${i}"></span></div>`).join('') +
+  `<div class="note">Each atom has the same chance to go in every second and never ages. The half-life is the time for half of them to go, whatever is left. The curve is the sum of many single random decays, so it is smooth only for many atoms.</div>`;
+const V = [0, 1, 2, 3, 4, 5].map(i => $('v' + i)), HS = $('hs');
+function renderData(tc, m, rem) {
+  HS.textContent = `${N} ATOMS`;
+  V[0].textContent = `${HALF} s`;
+  V[1].textContent = `${(tc / HALF).toFixed(2)} half-lives`;
+  V[2].textContent = `${rem} · ${(100 * rem / N).toFixed(1)} %`;
+  V[3].textContent = `${m}`;
+  V[4].textContent = `${(LAM * rem).toFixed(1)} per s`;
+  V[5].textContent = `${CYCLE_HALF} half-lives, then again`;
+}
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+
+// ---- the frame
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const t = nowS();
+  const c = Math.floor(t / CYCLE), tc = t - c * CYCLE;             // the sample index and the time since it was prepared
+  if (c !== sampleIdx) prepare(c);
+
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  layout();
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+
+  // the sample fades in when it is prepared and fades out just before the next one
+  const fade = Math.min(smooth(0, FADE, tc), 1 - smooth(CYCLE - FADE, CYCLE, tc));
+  const m = decayed(tc), rem = N - m;
+  const dd = new Date(t * 1000), dcx = lx0 + cell * COLS * .5, dcy = ly0 + cell * ROWS * .5, dR = cell * Math.min(COLS, ROWS) * .42;
+  drawDial(dd, dcx, dcy, dR, .7, false);
+  drawLattice(tc, fade);
+  drawDial(dd, dcx, dcy, dR, 1, true);
+  drawGraph(tc, fade);
+
+  if (ts - hudT > 300 || hudT === 0) { hudT = ts; renderData(tc, m, rem); }
+  updateClock(new Date(t * 1000));
+  if (devOn) devEl.innerHTML = `t ${tc.toFixed(1)} s of ${CYCLE} · sample ${c}<br>decays ${m} · standing ${rem}<br>space pause · r real time · d hide`;
+}
+
+// ---- controls
+let toastT = 0;
+function toast(s) { const el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1400); }
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); if (paused !== null) { t0 = paused; w0 = performance.now() / 1000; paused = null; toast('RUNNING'); } else { paused = nowS(); toast('PAUSED'); } }
+  else if (k === 'r' || k === 'R') { paused = null; t0 = Date.now() / 1000; w0 = performance.now() / 1000; toast('REAL TIME'); }
+  else if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+});
+let idleT = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 4000); };
+['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+wake();
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

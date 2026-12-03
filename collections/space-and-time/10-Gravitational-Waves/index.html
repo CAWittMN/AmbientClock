@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Inspiral — Space and Time</title>
+<style>
+:root{color-scheme:dark;--ink:#eef2fa;--dim:rgba(214,224,244,.62);--faint:rgba(214,224,244,.34);--hair:rgba(214,224,244,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+body:before,body:after{content:"";position:absolute;left:0;right:0;pointer-events:none;z-index:1}
+body:before{top:0;height:22vh;background:linear-gradient(to bottom,rgba(0,0,0,.45),transparent)}
+body:after{bottom:0;height:32vh;background:linear-gradient(to top,rgba(0,0,0,.65),transparent)}
+#gl,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{background:#000}
+.hud{position:absolute;pointer-events:none;z-index:2;text-shadow:0 0 6px rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9)}
+.eyebrow{font-size:max(9px,.9vmin);letter-spacing:.46em;color:var(--dim);font-weight:500}
+#plate{left:4.6vw;top:5.4vh}
+#plate h1{margin:1.1vmin 0 .5vmin;font-size:max(15px,2.15vmin);font-weight:300;letter-spacing:.16em;text-transform:uppercase}
+#plate p{margin:0;font-size:max(10px,1.05vmin);letter-spacing:.12em;color:var(--faint)}
+#clock{left:4.6vw;bottom:calc(5.2vh + 5.6vmin)}
+#time{font-size:clamp(38px,6.6vmin,104px);font-weight:200;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#time .sec{font-size:.36em;color:var(--dim);margin-left:.18em;letter-spacing:.06em}
+#time .ap{font-size:.26em;color:var(--faint);margin-left:.5em;letter-spacing:.22em}
+#date{margin-top:1.3vmin;font-size:max(10px,1.1vmin);letter-spacing:.38em;color:var(--dim);text-transform:uppercase}
+#data{right:4.6vw;bottom:calc(5.2vh + 5.6vmin);width:34vmin;font-size:max(10px,1.02vmin);font-variant-numeric:tabular-nums;transition:opacity .35s}
+#data .head{font-size:max(9px,.9vmin);letter-spacing:.3em;color:var(--dim);margin-bottom:.9vmin;display:flex;justify-content:space-between;gap:1.4vmin}
+#data .row{display:flex;justify-content:space-between;gap:2.4vmin;padding:.55vmin 0;border-top:1px solid var(--hair)}
+#data .k{letter-spacing:.2em;color:var(--faint);white-space:nowrap}
+#data .v{letter-spacing:.06em;color:var(--ink);text-align:right;white-space:nowrap}
+#data .note{padding:.8vmin 0 .2vmin;border-top:1px solid var(--hair);font-size:max(9px,.92vmin);line-height:1.55;letter-spacing:.05em;color:var(--dim);min-height:6vmin}
+#padnote{right:4.6vw;top:5.4vh;font-size:max(8px,.74vmin);letter-spacing:.3em;color:var(--faint);text-align:right;line-height:1.9}
+#toast{left:50%;top:5.4vh;transform:translateX(-50%);opacity:0;transition:opacity .5s;font-size:max(10px,1vmin);letter-spacing:.34em;color:var(--ink);z-index:4;white-space:nowrap}
+#toast.on{opacity:1}
+#dev{right:4.6vw;top:calc(5.4vh + 9vmin);text-align:right;font:500 max(10px,1vmin)/1.7 ui-monospace,Menlo,monospace;color:var(--dim);letter-spacing:.06em;display:none}
+#nogl{position:absolute;inset:0;display:none;place-items:center;color:var(--dim);font-size:14px;letter-spacing:.2em}
+.xtra{transition:opacity .7s ease!important}
+body.idle .xtra{opacity:0!important;transition-duration:1.6s!important}
+body.idle,body.idle *{cursor:none!important}
+</style></head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="ov"></canvas>
+<div id="nogl">THIS SCENE NEEDS WEBGL 2</div>
+
+<div class="hud xtra" id="plate">
+  <div class="eyebrow">SPACE AND TIME</div>
+  <h1>Inspiral</h1>
+  <p>Two black holes spiral in and ring spacetime</p>
+</div>
+
+<div class="hud" id="clock">
+  <div id="time">0:00<span class="sec">:00</span><span class="ap">AM</span></div>
+  <div id="date"></div>
+</div>
+
+<div class="hud xtra" id="data"></div>
+<div class="hud xtra" id="padnote">SPACE PAUSE · R REAL TIME<br>D DEV</div>
+<div class="hud" id="dev"></div>
+<div class="hud" id="toast"></div>
+
+<!-- ============================================================================================
+     INSPIRAL. Two equal black holes, 30 solar masses each, orbit each other. An orbit loses energy by
+     sending out gravitational waves: a rotating quadrupole, so each wave has twice the orbital
+     frequency. The orbit shrinks and speeds up (the chirp), so the waves rise in pitch until the
+     holes merge, then the remnant rings down at its own frequency.
+
+     The orbit is Peters' circular inspiral, where a⁴ = a₀⁴ − 4β·t with β = (64/5) μ M² (G = c = 1,
+     M = 1, μ = M/4). The orbital phase has a closed form, so a frame can be drawn at any time with no
+     state. The orbit is followed down to 6M (the innermost stable circular orbit), where the merger
+     happens and the picture switches to the remnant's ringdown.
+
+     The ripples are the wave pattern drawn in the plane of the orbit: cos(2φ − Ψ(t − r)) / r, with
+     the amplitude rising as Ω^(2/3) (the strain of a chirp at fixed distance). After merger it is the
+     fundamental quadrupole mode of a Schwarzschild hole, ω = 0.3737/M, with damping time 11.2 M.
+
+     One mass unit M = 60 solar masses = 2.955 × 10⁻⁴ s and 88.6 km. The real inspiral from 20M to
+     merger lasts 3.66 s here, and the loop shows it in 60 s, so the picture runs about 16 times slower.
+     ============================================================================================ -->
+<script>
+(() => {
+'use strict';
+const TAU = Math.PI * 2;
+const qs = new URLSearchParams(location.search);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const $ = id => document.getElementById(id);
+
+// ---- the orbit, in units of M (the total mass) -------------------------------------------------
+const A0 = 20 ** 4;                    // a₀⁴ : the separation starts at 20 M
+const AM = 6 ** 4;                     // a_m⁴ : merger at 6 M, the innermost stable orbit
+const B = 12.8;                        // 4β with β = (64/5) μ M² and μ = M/4 (equal masses)
+const TM = (A0 - AM) / B;              // code time from the start of the inspiral to merger, in M
+const INS = 60;                        // screen seconds the inspiral takes
+const LOOP = 62;                       // screen seconds per loop: inspiral, merger, a short quiet tail
+const MPS = TM / INS;                  // code time (M) per screen second
+const MS = 2.9553e-4;                  // seconds per M (60 solar masses)
+const KM = 88.6;                       // kilometres per M
+const WR = .3737, TD = 11.2;           // ringdown: ω = 0.3737/M, damping time 1/0.0890 = 11.2 M
+const aOf = tau => Math.pow(Math.max(A0 - B * tau, 1e-9), .25);
+const phiOf = tau => (8 / (5 * B)) * (Math.pow(A0, .625) - Math.pow(Math.max(A0 - B * tau, 1e-9), .625));
+const omegaOf = tau => Math.pow(Math.max(A0 - B * tau, 1e-9), -.375);   // a^(-3/2)
+const OMEGA_M = Math.pow(6, -1.5);
+const fGW = tau => omegaOf(tau) / Math.PI / MS;                          // gravitational-wave frequency, Hz
+const FRING = WR / TAU / MS;                                            // ringdown frequency, Hz
+
+// ---- time: the loop runs on the clock; the picture is a pure function of the loop's moment
+let off = 0, paused = null, frozen = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : null;
+const nowS = () => frozen !== null ? frozen : paused !== null ? paused : Date.now() / 1000 + off;
+
+// ---- WebGL: one full-screen shader for the ripples ------------------------------------------
+const glc = $('gl'), ovc = $('ov'), ov = ovc.getContext('2d');
+const gl = glc.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
+if (!gl) $('nogl').style.display = 'grid';
+const VS = `#version 300 es
+in vec2 aP; void main(){ gl_Position = vec4(aP, 0., 1.); }`;
+const FS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform vec2 uRes, uC;        // the window in device pixels, and the screen centre (merger point) in device pixels
+uniform float uPx;            // device pixels per M
+uniform float uTau;           // code time on screen, in M
+uniform float uTm, uA0, uB, uWr, uTd, uGain;
+float aOf(float tau){ return pow(max(uA0 - uB*tau, 1e-9), .25); }
+float phiOf(float tau){ return (8./(5.*uB))*(pow(uA0, .625) - pow(max(uA0 - uB*tau, 1e-9), .625)); }
+void main(){
+  vec2 p = (gl_FragCoord.xy - uC) / uPx;           // in M, y up
+  float r = length(p);
+  float phi = atan(p.y, p.x);
+  float tr = uTau - r;                              // retarded time: what the wave here left at
+  float F = 0.;
+  if (tr > 0.) {
+    float env = smoothstep(0., 18., tr);            // the wave's front is soft, not a sharp edge
+    float amp, psi;
+    if (tr < uTm) {
+      float om = pow(max(uA0 - uB*tr, 1e-9), -.375);   // Ω = a^(-3/2)
+      amp = pow(om / 0.0680414, 2./3.);                  // Ω^(2/3), normalised to the merger frequency Ω = 6^(-3/2)
+      psi = 2. * phiOf(tr);
+    } else {
+      amp = exp(-(tr - uTm) / uTd);                  // ringdown: the remnant's quasi-normal mode
+      psi = 2. * phiOf(uTm) + uWr * (tr - uTm);
+    }
+    F = env * amp * cos(2. * phi - psi) * 6. / (r + 6.);   // quadrupole, 1/r far out, finite near the source
+  }
+  float g = tanh(uGain * F);
+  vec3 warm = vec3(1.00, .72, .47), cool = vec3(.56, .72, 1.00);
+  vec3 col = g > 0. ? warm * g : cool * (-g);
+  o = vec4(col, 1.);
+}`;
+let prog, uni = {}, vbo;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+if (gl) {
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'aP'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  ['uRes', 'uC', 'uPx', 'uTau', 'uTm', 'uA0', 'uB', 'uWr', 'uTd', 'uGain'].forEach(n => uni[n] = gl.getUniformLocation(prog, n));
+  gl.uniform1f(uni.uTm, TM); gl.uniform1f(uni.uA0, A0); gl.uniform1f(uni.uB, B);
+  gl.uniform1f(uni.uWr, WR); gl.uniform1f(uni.uTd, TD); gl.uniform1f(uni.uGain, 2.4);
+}
+
+// ---- the layout: 130 M tall, the merger at 44 % of the height ---------------------------------
+let W = 0, H = 0, dpr = 1, PXM = 1;                 // PXM: CSS pixels per M
+const VSPAN = 130;
+const CYF = .44;
+const gx0 = () => W * .3, gx1 = () => W * .7, gy0 = () => H * .72, gy1 = () => H * .86;
+const FMIN = 10, FMAX = 300;
+const fY = f => gy1() - (gy1() - gy0()) * clamp(Math.log(f / FMIN) / Math.log(FMAX / FMIN));
+const sX = s => gx0() + (gx1() - gx0()) * clamp(s / LOOP);
+
+// ---- ring traces: each thin ring is the wavefront of one emission moment ---------------------
+// The wave's crests leave the binary every half orbit (the pattern repeats twice per orbit). A ring
+// marks where the wave emitted at that moment has got to: its radius is light's distance since then,
+// (τ − t_emit) M. The inverse of Φ(t) gives the emission time of each half-orbit.
+function invPhi(Phi) { const v = Math.pow(A0, .625) - (5 * B / 8) * Phi; return (A0 - Math.pow(v, 8 / 5)) / B; }
+function drawRings(tau, fade) {
+  const cx = W * .5, cy = H * CYF;
+  const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) / PXM;   // to the farthest corner, in M
+  const ring = (R, alpha) => {
+    if (R <= 0 || R > maxR || alpha <= 0) return;
+    ov.strokeStyle = `rgba(255,226,186,${Math.min(.5, alpha).toFixed(3)})`; ov.lineWidth = 1;
+    ov.beginPath(); ov.arc(cx, cy, R * PXM, 0, TAU); ov.stroke();
+  };
+  // inspiral: one ring per half orbit (Φ = nπ), each emitted at its own moment
+  const tauE = Math.min(tau, TM), Phi = phiOf(tauE), nMax = Math.floor(Phi / Math.PI);
+  for (let n = 0; n <= nMax; n++) {
+    const R = tau - invPhi(n * Math.PI);
+    ring(R, .5 * (1 - R / maxR) * fade);
+  }
+  // ringdown: the same, for the remnant's crests (spaced by 2π/ω), fading with its amplitude
+  if (tau > TM) {
+    const Phim = phiOf(TM);
+    for (let k = Math.ceil(2 * Phim / TAU); ; k++) {
+      const tk = TM + (TAU * k - 2 * Phim) / WR;
+      if (tk > tau) break;
+      ring(tau - tk, .5 * Math.exp(-(tk - TM) / TD) * (1 - (tau - tk) / maxR) * fade);
+    }
+  }
+}
+
+// ---- the clock: an analog dial pivoting on the merger point, the scene's own time of day -------
+function drawDial(d, fade) {
+  const cx = W * .5, cy = H * CYF, R = H * .28, u = H / 1080;
+  const sec = d.getSeconds() + d.getMilliseconds() / 1000, min = d.getMinutes() + sec / 60, hr = (d.getHours() % 12) + min / 60;
+  const pt = (ang, r) => [cx + r * Math.sin(ang), cy - r * Math.cos(ang)];   // 0 at twelve, clockwise
+  ov.save();
+  ov.strokeStyle = `rgba(244,238,226,${(.42 * fade).toFixed(3)})`; ov.lineWidth = 1;
+  ov.beginPath(); ov.arc(cx, cy, R, 0, TAU); ov.stroke();
+  for (let k = 0; k < 60; k++) {
+    const major = k % 5 === 0, a = k / 60 * TAU;
+    const [x0, y0] = pt(a, R - (major ? 16 : 8) * u), [x1, y1] = pt(a, R);
+    ov.strokeStyle = `rgba(244,238,226,${((major ? .85 : .36) * fade).toFixed(3)})`; ov.lineWidth = major ? 1.4 : 1;
+    ov.beginPath(); ov.moveTo(x0, y0); ov.lineTo(x1, y1); ov.stroke();
+  }
+  ov.fillStyle = `rgba(244,238,226,${(.6 * fade).toFixed(3)})`;
+  ov.font = `${Math.max(9, H * .0115)}px -apple-system, Helvetica Neue, sans-serif`;
+  ov.textAlign = 'center'; ov.textBaseline = 'middle';
+  [['12', 0], ['3', 3], ['6', 6], ['9', 9]].forEach(([t, h]) => { const [x, y] = pt(h / 12 * TAU, R + 22 * u); ov.fillText(t, x, y); });
+  const hand = (val, len, w, col) => {
+    const [x, y] = pt(val, len); ov.strokeStyle = col; ov.lineWidth = w; ov.lineCap = 'round';
+    ov.beginPath(); ov.moveTo(cx, cy); ov.lineTo(x, y); ov.stroke();
+  };
+  hand(hr / 12 * TAU, R * .5, 2.2, `rgba(244,238,226,${(.85 * fade).toFixed(3)})`);
+  hand(min / 60 * TAU, R * .82, 1.4, `rgba(244,238,226,${(.8 * fade).toFixed(3)})`);
+  const [tx, ty] = pt(sec / 60 * TAU + Math.PI, R * .18), [hx, hy] = pt(sec / 60 * TAU, R * .9);
+  ov.strokeStyle = `rgba(255,162,74,${(.95 * fade).toFixed(3)})`; ov.lineWidth = 1;
+  ov.beginPath(); ov.moveTo(tx, ty); ov.lineTo(hx, hy); ov.stroke();
+  ov.beginPath(); ov.arc(cx, cy, 3 * u + 1, 0, TAU); ov.fillStyle = `rgba(255,162,74,${fade.toFixed(3)})`; ov.fill();
+  ov.restore();
+}
+
+// ---- drawing the bodies and the trail (2D overlay) -------------------------------------------
+function drawBodies(s, fade) {
+  const cx = W * .5, cy = H * CYF;
+  const tauB = Math.min(s, INS) * MPS;                  // the bodies stop at merger
+  const a = aOf(tauB), ph = phiOf(tauB);
+  const P = TAU * Math.pow(a, 1.5);                    // orbital period at this moment, in M
+  // the trail: the last part of the orbit, fading back
+  const N = 90, span = .7 * P;
+  for (let k = 1; k <= N; k++) {
+    const tk = Math.max(0, tauB - span * k / N), ak = aOf(tk), pk = phiOf(tk);
+    for (const sgn of [1, -1]) {
+      const x = cx + sgn * (ak / 2) * Math.cos(pk) * PXM, y = cy - sgn * (ak / 2) * Math.sin(pk) * PXM;
+      const al = (1 - k / N) * .5 * fade;
+      ov.fillStyle = `rgba(255,226,186,${al.toFixed(3)})`;
+      ov.beginPath(); ov.arc(x, y, 1.1, 0, TAU); ov.fill();
+    }
+  }
+  // the two holes: each a black disc 1.5 M in radius (the photon sphere of a 0.5 M hole; its horizon is 1 M), with a bright rim
+  for (const sgn of [1, -1]) {
+    const x = cx + sgn * (a / 2) * Math.cos(ph) * PXM, y = cy - sgn * (a / 2) * Math.sin(ph) * PXM;
+    const rr = Math.max(2.5, 1.0 * PXM * 1.5);
+    ov.fillStyle = `rgba(0,0,0,${fade.toFixed(3)})`; ov.beginPath(); ov.arc(x, y, rr, 0, TAU); ov.fill();
+    ov.strokeStyle = `rgba(255,236,206,${(.75 * fade).toFixed(3)})`; ov.lineWidth = 1.1; ov.beginPath(); ov.arc(x, y, rr * 1.12, 0, TAU); ov.stroke();
+  }
+}
+function drawFlash(s) {
+  if (s < INS) return;
+  const f = Math.exp(-(s - INS) / .35), cx = W * .5, cy = H * CYF;
+  const r = PXM * (1.5 + 6 * (s - INS) / (LOOP - INS));
+  const g = ov.createRadialGradient(cx, cy, 0, cx, cy, Math.max(r, 1) * 3);
+  g.addColorStop(0, `rgba(255,246,226,${(.9 * f).toFixed(3)})`); g.addColorStop(1, 'rgba(255,226,186,0)');
+  ov.fillStyle = g; ov.beginPath(); ov.arc(cx, cy, Math.max(r, 1) * 3, 0, TAU); ov.fill();
+}
+function drawAxis(s, fade) {
+  ov.font = `${Math.max(9, H * .0115)}px -apple-system, Helvetica Neue, sans-serif`;
+  // the gravitational-wave frequency, on a log scale
+  ov.textAlign = 'right'; ov.textBaseline = 'middle';
+  [10, 30, 100, 300].forEach(f => {
+    const y = fY(f);
+    ov.strokeStyle = `rgba(214,224,244,${(.1 * fade).toFixed(3)})`; ov.lineWidth = 1;
+    ov.beginPath(); ov.moveTo(gx0(), y); ov.lineTo(gx1(), y); ov.stroke();
+    ov.fillStyle = `rgba(214,224,244,${(.4 * fade).toFixed(3)})`; ov.fillText(f + ' Hz', gx0() - 8, y);
+  });
+  // the chirp so far
+  const sNow = Math.min(s, INS), n = 160;
+  ov.strokeStyle = `rgba(255,214,170,${(.9 * fade).toFixed(3)})`; ov.lineWidth = 1.4; ov.beginPath();
+  for (let k = 0; k <= n; k++) {
+    const ss = sNow * k / n, f = fGW(ss * MPS), x = sX(ss), y = fY(f);
+    k ? ov.lineTo(x, y) : ov.moveTo(x, y);
+  }
+  ov.stroke();
+  // the ringdown after merger
+  if (s > INS) {
+    ov.setLineDash([3, 5]); ov.strokeStyle = `rgba(214,224,244,${(.45 * fade).toFixed(3)})`;
+    ov.beginPath(); ov.moveTo(sX(INS), fY(fGW(TM))); ov.lineTo(sX(INS), fY(FRING)); ov.lineTo(sX(s), fY(FRING)); ov.stroke(); ov.setLineDash([]);
+    ov.fillStyle = `rgba(214,224,244,${(.6 * fade).toFixed(3)})`; ov.textAlign = 'left';
+    ov.fillText(Math.round(FRING) + ' Hz ring', sX(s) + 6, fY(FRING));
+  }
+  // the present moment
+  ov.strokeStyle = `rgba(214,224,244,${(.3 * fade).toFixed(3)})`; ov.lineWidth = 1;
+  ov.beginPath(); ov.moveTo(sX(s), gy0() - 2); ov.lineTo(sX(s), gy1() + 2); ov.stroke();
+  ov.fillStyle = `rgba(214,224,244,${(.5 * fade).toFixed(3)})`;
+  ov.textAlign = 'left'; ov.textBaseline = 'top';
+  ov.fillText('TIME  →', gx0(), gy1() + 10);
+  ov.textAlign = 'right';
+  ov.fillText(`${LOOP} S`, gx1(), gy1() + 10);
+}
+
+// ---- readings --------------------------------------------------------------------------------
+let hudT = 0, devOn = qs.has('dev'), lastSec = -1;
+const dataEl = $('data'), timeEl = $('time'), dateEl = $('date'), devEl = $('dev');
+if (devOn) devEl.style.display = 'block';
+const ROWS_H = ['SEPARATION', 'GRAVITATIONAL-WAVE PITCH', 'TIME TO MERGER', 'BLACK HOLES', 'THIS PICTURE', 'RIPPLES'];
+dataEl.innerHTML = `<div class="head"><span>THE INSPIRAL</span><span id="hs"></span></div>` +
+  ROWS_H.map((k, i) => `<div class="row"><span class="k">${k}</span><span class="v" id="v${i}"></span></div>`).join('') +
+  `<div class="note">Orbiting masses send out gravitational waves, so they lose energy and fall inward. The closer they are, the faster they go and the higher the pitch of their waves, until they merge. The real inspiral is 3.7 s; here it is slowed to a minute.</div>`;
+const V = [0, 1, 2, 3, 4, 5].map(i => $('v' + i)), HS = $('hs');
+function renderData(s) {
+  const tau = Math.min(s, INS) * MPS;
+  const a = aOf(tau);
+  const merged = s >= INS;
+  HS.textContent = merged ? 'MERGED' : '30 + 30 M☉';
+  V[0].textContent = merged ? 'merged' : `${Math.round(a * KM).toLocaleString('en-US')} km`;
+  V[1].textContent = merged ? `${Math.round(FRING)} Hz ring` : `${fGW(tau).toFixed(1)} Hz`;
+  const tm = Math.max(0, (TM - tau) * MS);
+  V[2].textContent = merged ? '0 s' : tm >= 1 ? `${tm.toFixed(2)} s` : `${(tm * 1000).toFixed(0)} ms`;
+  V[3].textContent = '30 + 30 M☉';
+  V[4].textContent = `${(INS / (TM * MS)).toFixed(0)}× slower than life`;
+  V[5].textContent = 'at the speed of light';
+}
+function updateClock(d) {
+  if (d.getSeconds() === lastSec) return;
+  lastSec = d.getSeconds();
+  const h = d.getHours(), mi = d.getMinutes();
+  timeEl.innerHTML = `${h % 12 || 12}:${String(mi).padStart(2, '0')}<span class="sec">:${String(lastSec).padStart(2, '0')}</span><span class="ap">${h < 12 ? 'AM' : 'PM'}</span>`;
+  dateEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d).replace(',', ' ·').replace(',', '');
+}
+
+// ---- the frame ----------------------------------------------------------------------------------
+function resize() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.round(W * dpr), h = Math.round(H * dpr);
+  if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; ovc.width = w; ovc.height = h; }
+  PXM = H / VSPAN;
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const t = nowS();
+  const s = ((t % LOOP) + LOOP) % LOOP;                  // the screen's second within the loop
+  resize();
+  const pxDev = PXM * dpr;
+
+  if (gl) {
+    gl.viewport(0, 0, glc.width, glc.height);
+    gl.uniform2f(uni.uRes, glc.width, glc.height);
+    gl.uniform2f(uni.uC, W * .5 * dpr, H * (1 - CYF) * dpr);
+    gl.uniform1f(uni.uPx, pxDev);
+    gl.uniform1f(uni.uTau, s * MPS);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  ov.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ov.clearRect(0, 0, W, H);
+  const fadeIn = smooth(0, 1.2, s), fadeOut = 1 - smooth(INS - 1.2, INS, s);
+  const fade = fadeIn * fadeOut;
+  drawRings(s * MPS, fadeIn);
+  drawDial(new Date(t * 1000), 1);
+  if (fade > 0) drawBodies(s, fade);
+  drawFlash(s);
+  drawAxis(s, 1);
+
+  if (Math.floor(t * 4) !== hudT) { hudT = Math.floor(t * 4); renderData(s); }
+  updateClock(new Date(t * 1000));
+  if (devOn) devEl.innerHTML = `loop ${s.toFixed(2)} s of ${LOOP} · τ ${(s * MPS).toFixed(0)} M of ${TM.toFixed(0)} M<br>a ${aOf(Math.min(s, INS) * MPS).toFixed(2)} M · f ${fGW(Math.min(s, INS) * MPS).toFixed(1)} Hz<br>space pause · r real time · d hide`;
+}
+
+// ---- controls ------------------------------------------------------------------------------------
+let toastT = 0;
+function toast(s) { const el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1400); }
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === ' ') {
+    e.preventDefault();
+    if (paused !== null) { off = paused - Date.now() / 1000; paused = null; toast('RUNNING'); }
+    else { paused = nowS(); toast('PAUSED'); }
+  }
+  else if (k === 'r' || k === 'R') { paused = null; off = 0; toast('REAL TIME'); }
+  else if (k === 'd' || k === 'D') { devOn = !devOn; devEl.style.display = devOn ? 'block' : 'none'; }
+});
+let idleT = null;
+const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 4000); };
+['pointermove', 'wheel', 'touchstart', 'keydown'].forEach(e => addEventListener(e, wake, { passive: true }));
+wake();
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

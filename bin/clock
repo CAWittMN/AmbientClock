@@ -23,7 +23,8 @@ RETRO_IDS=(
   starliner starliner-derelict blackhole blackhole-v2
 )
 QUIET_IDS=(forest nebula alpine ocean aurora rain)
-ALL_IDS=("${RETRO_IDS[@]}" "${QUIET_IDS[@]}")
+SPACE_IDS=(supernova solar-system lensing kerr pulsars light-cone gravity-clocks constant-light quasar half-life entropy foucault gravitational-waves)
+ALL_IDS=("${RETRO_IDS[@]}" "${QUIET_IDS[@]}" "${SPACE_IDS[@]}")
 
 # To add a clock: add its ID above, one metadata entry below, and (optional)
 # aliases to canonical_id(). The folder names must match the repository.
@@ -46,6 +47,19 @@ clock_meta() {
     ocean)              COLLECTION=quiet; FOLDER=04-Ocean-Tide; DISPLAY='Ocean Tide' ;;
     aurora)             COLLECTION=quiet; FOLDER=05-Aurora-Night; DISPLAY='Aurora Night' ;;
     rain)               COLLECTION=quiet; FOLDER=06-Rainy-Window; DISPLAY='Rainy Window' ;;
+    supernova)          COLLECTION=space; FOLDER=01-Stellar-Cycle; DISPLAY='Stellar Cycle — Supernova' ;;
+    solar-system)       COLLECTION=space; FOLDER=02-Solar-System; DISPLAY='Solar System — Orrery' ;;
+    lensing)            COLLECTION=space; FOLDER=03-Gravitational-Lensing; DISPLAY='Gravitational Lensing — Einstein Ring' ;;
+    kerr)               COLLECTION=space; FOLDER=04-Kerr-Black-Hole; DISPLAY='Kerr Black Hole — Spinning' ;;
+    pulsars)            COLLECTION=space; FOLDER=05-Pulsar-Time; DISPLAY='Pulsar Time — The Voyager Map' ;;
+    light-cone)         COLLECTION=space; FOLDER=06-Look-Back-Time; DISPLAY='Look-Back Time — Light Cone' ;;
+    gravity-clocks)     COLLECTION=space; FOLDER=07-Gravity-Clocks; DISPLAY='Gravity’s Clocks — Time Dilation' ;;
+    constant-light)     COLLECTION=space; FOLDER=08-Constant-Light; DISPLAY='Constant Light — Relativity' ;;
+    quasar)             COLLECTION=space; FOLDER=09-Quasar; DISPLAY='Quasar — Relativistic Jets' ;;
+    half-life)          COLLECTION=space; FOLDER=12-Half-Life; DISPLAY='Half-Life — Radioactive Decay' ;;
+    entropy)            COLLECTION=space; FOLDER=13-Entropy; DISPLAY='Entropy — The Arrow of Time' ;;
+    foucault)           COLLECTION=space; FOLDER=14-Foucault-Pendulum; DISPLAY='Foucault Pendulum — Earth Turns' ;;
+    gravitational-waves) COLLECTION=space; FOLDER=10-Gravitational-Waves; DISPLAY='Inspiral — Gravitational Waves' ;;
     *) return 1 ;;
   esac
 }
@@ -70,15 +84,40 @@ canonical_id() {
     ocean|ocean-tide|ocean-tides|lighthouse|tide) echo ocean ;;
     aurora|aurora-night|northern-lights) echo aurora ;;
     rain|rainy|rainy-window) echo rain ;;
+    supernova|stellar-cycle|stellar|star|life-cycle|nova) echo supernova ;;
+    solar-system|solar|planets|orrery|orbits|sol) echo solar-system ;;
+    lensing|gravitational-lensing|lens|einstein|einstein-ring|arcs|cluster) echo lensing ;;
+    kerr|kerr-black-hole|spinning-black-hole|interstellar|geodesics|accretion) echo kerr ;;
+    pulsars|pulsar|pulsar-time|voyager|golden-record|plaque|pioneer|timing) echo pulsars ;;
+    light-cone|lightcone|look-back|lookback|look-back-time|past|past-light-cone|deep-time) echo light-cone ;;
+    gravity-clocks|gravity|time-dilation|dilation|gps|gravitational-redshift|well) echo gravity-clocks ;;
+    constant-light|light-speed|speed-of-light|relativity|invariance|lorentz) echo constant-light ;;
+    quasar|agn|blazar|jets|jet|active-galaxy|radio-galaxy) echo quasar ;;
+    half-life|halflife|half-lives|decay|radioactive|radioactivity|isotope) echo half-life ;;
+    entropy|arrow-of-time|arrow|second-law|diffusion|gas|boltzmann) echo entropy ;;
+    foucault|foucault-pendulum|pendulum|earth-turns|rotation) echo foucault ;;
+    gravitational-waves|inspiral|gravitational-wave|gw|chirp|ligo|merger|black-hole-merger) echo gravitational-waves ;;
     *) return 1 ;;
   esac
 }
 collection_title() {
-  case "$1" in retro) printf 'Retro-Futurist' ;; quiet) printf 'Quiet Worlds' ;; esac
+  case "$1" in retro) printf 'Retro-Futurist' ;; quiet) printf 'Quiet Worlds' ;; space) printf 'Space and Time' ;; esac
+}
+collection_dir() {
+  case "$1" in retro) printf 'retro-futurist' ;; quiet) printf 'quiet-worlds' ;; space) printf 'space-and-time' ;; esac
+}
+# Sets GROUP_IDS to the ids in a collection (Bash 3.2: no namerefs).
+group_ids() {
+  case "$1" in
+    retro) GROUP_IDS=("${RETRO_IDS[@]}") ;;
+    quiet) GROUP_IDS=("${QUIET_IDS[@]}") ;;
+    space) GROUP_IDS=("${SPACE_IDS[@]}") ;;
+    *) GROUP_IDS=() ;;
+  esac
 }
 source_for() {
   clock_meta "$1" || return 1
-  local path="$ROOT/collections/$( [ "$COLLECTION" = retro ] && echo retro-futurist || echo quiet-worlds )/$FOLDER/index.html"
+  local path="$ROOT/collections/$(collection_dir "$COLLECTION")/$FOLDER/index.html"
   [ -f "$path" ] || return 1
   printf '%s\n' "$path"
 }
@@ -153,10 +192,9 @@ show_current() {
 
 show_list_group() {
   local group="$1" active="$2" id src info
-  local -a ids
-  if [ "$group" = retro ]; then ids=("${RETRO_IDS[@]}"); else ids=("${QUIET_IDS[@]}"); fi
+  group_ids "$group"
   printf '\n%s\n' "$(collection_title "$group")"
-  for id in "${ids[@]}"; do
+  for id in "${GROUP_IDS[@]}"; do
     clock_meta "$id"
     src="$(source_for "$id" || true)"
     info=''
@@ -172,6 +210,7 @@ show_list() {
   printf 'AmbientClock — %s\n' "$ROOT"
   show_list_group retro "$id"
   show_list_group quiet "$id"
+  show_list_group space "$id"
 }
 
 use_clock() {
@@ -275,16 +314,18 @@ choose_collection() {
   local reply
   while :; do
     printf '\nChoose a collection:\n'
-    printf '  1) Retro-Futurist  (9 clocks)\n'
-    printf '  2) Quiet Worlds    (6 clocks)\n'
+    printf '  1) Retro-Futurist  (%d clocks)\n' "${#RETRO_IDS[@]}"
+    printf '  2) Quiet Worlds    (%d clocks)\n' "${#QUIET_IDS[@]}"
+    printf '  3) Space and Time  (%d clocks)\n' "${#SPACE_IDS[@]}"
     printf '  0) Cancel\n\n'
     printf 'Collection > '
     IFS= read -r reply || return 1
     case "$reply" in
       1|retro|Retro-Futurist) MENU_COLLECTION=retro; return 0 ;;
       2|quiet|Quiet-Worlds) MENU_COLLECTION=quiet; return 0 ;;
+      3|space|Space-and-Time) MENU_COLLECTION=space; return 0 ;;
       0|q|quit|exit) return 1 ;;
-      *) printf 'Choose 1, 2 or 0.\n' ;;
+      *) printf 'Choose 1, 2, 3 or 0.\n' ;;
     esac
   done
 }
@@ -292,7 +333,8 @@ choose_collection() {
 choose_clock() {
   local group="$1" reply id n src
   local -a ids
-  if [ "$group" = retro ]; then ids=("${RETRO_IDS[@]}"); else ids=("${QUIET_IDS[@]}"); fi
+  group_ids "$group"
+  ids=("${GROUP_IDS[@]}")
   while :; do
     printf '\n%s\n' "$(collection_title "$group")"
     n=0
@@ -341,6 +383,13 @@ Quick picks:
   clock use synthwave
   clock use metropolis-abyssal
   clock use blackhole-v2
+  clock use supernova
+  clock use solar-system
+  clock use lensing
+  clock use kerr
+  clock use pulsars
+  clock use light-cone
+  clock use gravity-clocks
 
 Aliases: bioshock, fallout, horror, galaxy, lighthouse, gargantua, etc.
 The catalog is explicitly defined in bin/clock (not scanned from folders).
