@@ -6,7 +6,7 @@ Collection membership and aliases are deliberately controlled by `../bin/clock`,
 
 ## Space and Time
 
-Design language: sharper (little to no bloom), scientific, elegant and ephemeral. Philosophical and awe-inspiring, like JWST imagery. Subjects are time passing, physics, cosmology and change. Each scene is a WebGL2 shader (or, where that suits the subject, a Canvas 2D drawing) with an analog dial that pivots on the subject and quiet scientific annotations. They are built and reviewed one at a time.
+Design language: sharper (little to no bloom), scientific, elegant and ephemeral. Philosophical and awe-inspiring, like JWST imagery. Subjects are time passing, physics, cosmology and change. Each scene is a WebGL2 shader (or, where that suits the subject, a Canvas 2D drawing) with an analog dial that pivots on the subject and quiet scientific annotations. Pausing (`space`) holds the subject's animation only: the digital clock and the analog dial always show the real time of day. (The Solar System's time machine is the exception when it is set to another date, where the clock shows that moment.) They are built and reviewed one at a time.
 
 | # | ID | Scene | Status |
 | --- | --- | --- | --- |

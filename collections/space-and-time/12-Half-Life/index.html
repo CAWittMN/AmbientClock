@@ -88,6 +88,7 @@ const frozen = qs.has('t') ? (+qs.get('t') || Date.now() / 1000) : null;
 let paused = null;                                              // a moment we paused on, if any
 let t0 = Date.now() / 1000, w0 = performance.now() / 1000;
 const nowS = () => paused !== null ? paused : frozen !== null ? frozen : t0 + (performance.now() / 1000 - w0);
+const clockS = () => frozen !== null ? frozen : Date.now() / 1000;      // the time of day is always real; pause only holds the atoms
 
 // ---- the decay times: one hash per atom per sample, so the sample is the same every time it is shown
 function hash(n) {
@@ -244,14 +245,14 @@ function frame(ts) {
   // the sample fades in when it is prepared and fades out just before the next one
   const fade = Math.min(smooth(0, FADE, tc), 1 - smooth(CYCLE - FADE, CYCLE, tc));
   const m = decayed(tc), rem = N - m;
-  const dd = new Date(t * 1000), dcx = lx0 + cell * COLS * .5, dcy = ly0 + cell * ROWS * .5, dR = cell * Math.min(COLS, ROWS) * .42;
+  const dd = new Date(clockS() * 1000), dcx = lx0 + cell * COLS * .5, dcy = ly0 + cell * ROWS * .5, dR = cell * Math.min(COLS, ROWS) * .42;
   drawDial(dd, dcx, dcy, dR, .7, false);
   drawLattice(tc, fade);
   drawDial(dd, dcx, dcy, dR, 1, true);
   drawGraph(tc, fade);
 
   if (ts - hudT > 300 || hudT === 0) { hudT = ts; renderData(tc, m, rem); }
-  updateClock(new Date(t * 1000));
+  updateClock(new Date(clockS() * 1000));
   if (devOn) devEl.innerHTML = `t ${tc.toFixed(1)} s of ${CYCLE} · sample ${c}<br>decays ${m} · standing ${rem}<br>space pause · r real time · d hide`;
 }
 
