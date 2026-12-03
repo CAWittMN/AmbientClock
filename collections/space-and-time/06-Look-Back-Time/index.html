@@ -280,8 +280,8 @@ function tinted(name, hex) {
 const rgbHex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
 
 // ---- the static layer: the deep field, rings of time, the dial, the Big Bang's afterglow ----
-const RINGS = [[1, '1 YEAR AGO'], [10, 'YR'], [100, 'YR'], [1e3, '1,000 YR · VIKING AGE'], [1e4, '10,000 YR · FIRST FARMS'], [1e5, '100,000 YR · NEANDERTHALS'],
-  [1e6, '1 MYR · HOMO ERECTUS'], [1e7, '10 MYR · GREAT APES'], [1e8, '100 MYR · DINOSAURS'], [1e9, '1 GYR · SINGLE CELLS']];
+const RINGS = [[1, '1 YEAR AGO'], [10, 'YR'], [100, 'YR'], [1e3, '1,000 YR'], [1e4, '10,000 YR'], [1e5, '100,000 YR'],
+  [1e6, '1 MYR'], [1e7, '10 MYR'], [1e8, '100 MYR'], [1e9, '1 GYR']];
 function buildStatic() {
   const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d');
   x.setTransform(DPR, 0, 0, DPR, 0, 0);
