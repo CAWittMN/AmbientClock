@@ -40,7 +40,13 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
 (() => {
   'use strict';
   const PERIOD = 43200;           // 12 hours
-  const FADE = 60;                // seconds, centred on the reset
+  // Reset sequence, in seconds around the 12 h mark (d = 0 is the mark itself):
+  const OUT_BEFORE = 10;          // the flame goes out this long before the mark
+  const SNUFF = .8;               // the flame dies away over this long
+  const SWIPE = 1.4;              // the burnt candle is swiped off to the right
+  const ENTER_AT = .9, ENTER = 1.7;   // the new candle slides in from the left
+  const IGNITE_AT = 3.4, IGNITE = 1.6; // and its flame is lit and grows
+  const SMOKE_T = 7;              // seconds for smoke to rise the whole way up
   const qs = new URLSearchParams(location.search);
   const tRaw = qs.get('t');
   const fixedT = (tRaw !== null && tRaw !== '' && isFinite(+tRaw)) ? +tRaw : null;
@@ -90,16 +96,6 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     let gr = g.createLinearGradient(0, horizon - h * .06, 0, h);
     gr.addColorStop(0, 'rgba(160,175,195,0)'); gr.addColorStop(.35, 'rgba(160,175,195,.018)'); gr.addColorStop(1, 'rgba(0,0,0,.16)');
     g.fillStyle = gr; g.fillRect(0, horizon - h * .06, w, h - horizon + h * .06);
-    // faint soft halo + contact shadow under the candle (no dish)
-    const prx = rx * 2.6, pry = prx * .13;
-    g.save(); g.translate(cx, base + ry * .6); g.scale(1, pry / prx);
-    gr = g.createRadialGradient(0, 0, 0, 0, 0, prx);
-    gr.addColorStop(0, 'rgba(0,0,0,.34)'); gr.addColorStop(.45, 'rgba(0,0,0,.14)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(-prx, -prx, prx * 2, prx * 2);
-    gr = g.createRadialGradient(0, 0, 0, 0, 0, prx * .9);
-    gr.addColorStop(0, 'rgba(185,192,203,.04)'); gr.addColorStop(1, 'rgba(185,192,203,0)');
-    g.fillStyle = gr; g.fillRect(-prx, -prx, prx * 2, prx * 2);
-    g.restore();
     bgCanvas = c;
   }
 
@@ -129,16 +125,33 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     timeEl.textContent = hh + ':' + mm; ampmEl.textContent = d.getHours() < 12 ? 'AM' : 'PM';
   }
 
-  // candles to draw: [{tau, alpha}] — tau = seconds burned in this candle's life
+  const easeIn2 = x => { x = clamp01(x); return x * x; };
+  const easeOut2 = x => { x = clamp01(x); return 1 - (1 - x) * (1 - x); };
+  const easeOut3 = x => { x = clamp01(x); return 1 - Math.pow(1 - x, 3); };
+
+  // Candles to draw. Each: tau = seconds burned in its life, x = horizontal offset (swipe),
+  // lit = flame strength 0..1, pres = how present it is (for the ruler), ext = seconds since
+  // the flame went out (-1 if it hasn't).
   function candlesFor(sod) {
     const tau = sod % PERIOD;
     const d = tau < PERIOD / 2 ? tau : tau - PERIOD;   // signed seconds from the nearest reset
-    if (Math.abs(d) >= FADE / 2) return [{ tau, alpha: 1 }];
-    const k = smooth((d + FADE / 2) / FADE);
-    return [
-      { tau: d < 0 ? PERIOD + d : PERIOD, alpha: 1 - k },
-      { tau: Math.max(d, 0), alpha: k }
-    ];
+    if (d < -OUT_BEFORE || d >= IGNITE_AT + IGNITE) return [{ tau, x: 0, lit: 1, pres: 1, alpha: 1, ext: -1 }];
+    if (d < 0) {
+      const ext = d + OUT_BEFORE;
+      return [{ tau: PERIOD + d, x: 0, lit: 1 - smooth(ext / SNUFF), pres: 1, alpha: 1, ext }];
+    }
+    const out = [];
+    if (d < SWIPE) {      // the burnt candle (and the wax at its foot) is swiped away
+      out.push({ tau: PERIOD, x: (w - cx + rx * 3) * easeIn2(d / SWIPE), lit: 0, pres: 1 - smooth(d / SWIPE), alpha: 1, ext: d + OUT_BEFORE });
+    }
+    if (d >= ENTER_AT) {  // a new one is placed, then lit
+      out.push({
+        tau: d, x: -(cx + rx * 3) * (1 - easeOut3((d - ENTER_AT) / ENTER)),
+        lit: d < IGNITE_AT ? 0 : smooth((d - IGNITE_AT) / IGNITE),
+        pres: smooth((d - ENTER_AT) / ENTER), alpha: 1, ext: -1
+      });
+    }
+    return out;
   }
 
   // ---------- flame ----------
@@ -164,24 +177,83 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
   // ---------- drips (deterministic from time so ?t is reproducible) ----------
   const BIN = 2400;
   function yTopAt(tau) { return base - H * (1 - tau / PERIOD); }
-  function drawDrips(tau, yt) {
-    const nBins = Math.ceil(PERIOD / BIN), sc = H / 540;
-    for (let e = 0; e < nBins; e++) {
+  // Wax runnels, deterministic from the burn time. Each starts at the wax top when it forms
+  // and runs down the side. About half run the whole way to the table ("landed") and harden
+  // into a small pool at the foot; the rest stall part-way down.
+  function runnels(tau) {
+    const sc = H / 540, out = [];
+    for (let e = 0; e < Math.ceil(PERIOD / BIN); e++) {
       if (rnd(e, 1) > .62) continue;
       const ts = (e + rnd(e, 2) * .8) * BIN, age = tau - ts;
       if (age <= 0) continue;
-      const y0 = yTopAt(ts);
-      const maxLen = Math.min((38 + rnd(e, 4) * 85) * sc, base - y0 - 10 * sc);
+      const u = (rnd(e, 3) * 2 - 1) * .78;
+      const reach = rnd(e, 6) < .5;
+      const y0 = yTopAt(ts), yEnd = base + ry * Math.sqrt(1 - u * u);   // yEnd: lower silhouette edge here
+      const maxLen = reach ? yEnd - y0 : Math.min((38 + rnd(e, 4) * 85) * sc, yEnd - y0 - 10 * sc);
       if (maxLen < 8) continue;
-      const len = maxLen * (1 - Math.exp(-age / 700));
-      if (y0 + len < yt) continue;
-      const x = cx + (rnd(e, 3) * 2 - 1) * rx * .78;
-      const wd = (3 + rnd(e, 5) * 2.4) * Math.max(.6, sc), br = wd * .85;
-      const yA = y0 - 6, yB = y0 + len;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(220,210,196,.16)'; ctx.lineWidth = wd;
-      ctx.beginPath(); ctx.moveTo(x, yA); ctx.lineTo(x, yB); ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, yB, br, 0, 6.3); ctx.fillStyle = 'rgba(220,210,196,.16)'; ctx.fill();
+      const dur = reach ? 500 + rnd(e, 8) * 1200 : 700;                 // seconds to run its length
+      const len = reach ? maxLen * easeOut2(age / dur) : maxLen * (1 - Math.exp(-age / 700));
+      out.push({
+        e, u, x: cx + u * rx, y0, yEnd, len, sc,
+        landed: reach && age >= dur, since: age - dur,
+        wd: (3 + rnd(e, 5) * 2.4) * Math.max(.6, sc)
+      });
+    }
+    return out;
+  }
+  function drawDrips(runs, yt) {
+    ctx.lineCap = 'round';
+    for (const r of runs) {
+      const yB = r.y0 + r.len;
+      if (yB < yt - 2) continue;
+      const yA = r.y0 - 6, br = r.wd * .95;
+      // soft shaded edge, then a paler core: reads as a raised rivulet, still matte
+      ctx.strokeStyle = 'rgba(30,26,24,.16)'; ctx.lineWidth = r.wd + 2.4;
+      ctx.beginPath(); ctx.moveTo(r.x + .8, yA); ctx.lineTo(r.x + .8, yB); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r.x + .8, yB, br + 1.2, 0, 6.3); ctx.fillStyle = 'rgba(30,26,24,.16)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(226,217,203,.24)'; ctx.lineWidth = r.wd;
+      ctx.beginPath(); ctx.moveTo(r.x, yA); ctx.lineTo(r.x, yB); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r.x, yB, br, 0, 6.3); ctx.fillStyle = 'rgba(226,217,203,.24)'; ctx.fill();
+    }
+  }
+
+  // hardened wax at the foot: a flat pool where each landed runnel met the table, plus a
+  // few beads that splashed off. Grows slowly after landing; drawn in front of the base.
+  function bead(x, y, rr, a) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, .42);
+    ctx.fillStyle = `rgba(8,10,12,${(.30 * a).toFixed(3)})`;           // contact shadow
+    ctx.beginPath(); ctx.arc(rr * .12, rr * .35, rr * 1.12, 0, 6.3); ctx.fill();
+    const g = ctx.createRadialGradient(-rr * .3, -rr * .4, 0, 0, 0, rr);
+    g.addColorStop(0, `rgba(196,187,174,${(.95 * a).toFixed(3)})`);
+    g.addColorStop(.7, `rgba(158,150,140,${(.95 * a).toFixed(3)})`);
+    g.addColorStop(1, `rgba(128,122,114,${(.8 * a).toFixed(3)})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rr, 0, 6.3); ctx.fill();
+    ctx.restore();
+  }
+  function drawFeet(runs, c) {
+    const dim = 1 - .3 * (1 - c.lit);
+    for (const r of runs) {
+      if (!r.landed) continue;
+      const g = 1 - Math.exp(-r.since / 450);
+      const rr = (5.5 + 6 * rnd(r.e, 7)) * r.sc * (.45 + .55 * g);
+      // flat pool where the runnel met the table, then the bead at the end of the runnel
+      ctx.save(); ctx.translate(r.x, r.yEnd + rr * .12); ctx.scale(1, .34);
+      ctx.fillStyle = `rgba(8,10,12,${(.26 * dim).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(rr * .1, rr * .3, rr * 1.75, 0, 6.3); ctx.fill();
+      const pg = ctx.createRadialGradient(0, -rr * .2, 0, 0, 0, rr * 1.6);
+      pg.addColorStop(0, `rgba(176,168,156,${(.95 * dim).toFixed(3)})`);
+      pg.addColorStop(.75, `rgba(146,139,130,${(.92 * dim).toFixed(3)})`);
+      pg.addColorStop(1, `rgba(120,115,108,${(.0).toFixed(3)})`);
+      ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(0, 0, rr * 1.6, 0, 6.3); ctx.fill();
+      ctx.restore();
+      bead(r.x, r.yEnd - rr * .12, rr * .82, dim);
+      // beads that splashed off onto the table
+      for (let k = 0; k < 2; k++) {
+        if (rnd(r.e, 9 + k) > .62) continue;
+        const bx = r.x + (rnd(r.e, 11 + k) * 2 - 1) * rr * 3.4;
+        const by = Math.max(r.yEnd, base + ry * .7) + rr * .7 + rnd(r.e, 13 + k) * ry * 1.4;
+        bead(bx, by, rr * (.26 + .26 * rnd(r.e, 15 + k)) * (.4 + .6 * g), dim);
+      }
     }
   }
 
@@ -196,8 +268,22 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
   }
 
   // ---------- one candle ----------
+  // soft contact shadow + faint halo under the candle; travels with it when it is swiped
+  function drawShadow() {
+    const prx = rx * 2.6, pry = prx * .13;
+    ctx.save(); ctx.translate(cx, base + ry * .6); ctx.scale(1, pry / prx);
+    let gr = ctx.createRadialGradient(0, 0, 0, 0, 0, prx);
+    gr.addColorStop(0, 'rgba(0,0,0,.34)'); gr.addColorStop(.45, 'rgba(0,0,0,.14)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.fillRect(-prx, -prx, prx * 2, prx * 2);
+    gr = ctx.createRadialGradient(0, 0, 0, 0, 0, prx * .9);
+    gr.addColorStop(0, 'rgba(185,192,203,.04)'); gr.addColorStop(1, 'rgba(185,192,203,0)');
+    ctx.fillStyle = gr; ctx.fillRect(-prx, -prx, prx * 2, prx * 2);
+    ctx.restore();
+  }
+
   function drawLight(c, fl, fcx, fcy) {
     const I = fl.I;
+    if (I < .004) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = c.alpha;
@@ -208,10 +294,17 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     ctx.restore();
   }
 
-  function drawBody(c, fl, yt, fcx, fcy) {
-    const I = fl.I;
+  function drawBody(c, fl, yt, runs) {
+    const I = fl.I, dark = .34 * (1 - c.lit);     // an unlit candle is dimmer
     ctx.save();
     ctx.globalAlpha = c.alpha;
+    // the foot: wax pools at the base as the candle burns, widening it a little
+    const sk = smooth(c.tau / PERIOD) * .16 + .02;
+    ctx.beginPath(); ctx.ellipse(cx, base, rx * (1 + sk), ry * (1 + sk * 1.1), 0, 0, Math.PI * 2);
+    let sg = ctx.createRadialGradient(cx, base, 0, cx, base, rx * (1 + sk));
+    sg.addColorStop(0, 'rgb(134,127,118)'); sg.addColorStop(.8, 'rgb(112,106,100)'); sg.addColorStop(1, 'rgba(96,91,86,.6)');
+    ctx.fillStyle = sg; ctx.fill();
+    if (dark > 0) { ctx.fillStyle = `rgba(8,12,16,${dark})`; ctx.fill(); }
     const bodyH = base - yt;
     if (bodyH > .5) {
       bodyPath(yt); ctx.save(); ctx.clip();
@@ -220,11 +313,12 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
       g.addColorStop(0, 'rgb(124,118,114)'); g.addColorStop(.22, 'rgb(160,152,143)'); g.addColorStop(.52, 'rgb(180,171,160)');
       g.addColorStop(.78, 'rgb(166,158,148)'); g.addColorStop(1, 'rgb(116,112,108)');
       ctx.fillStyle = g; ctx.fillRect(cx - rx, yt - ry, rx * 2, bodyH + ry * 3);
-      drawDrips(c.tau, yt);
+      drawDrips(runs, yt);
       // gently darker with distance from the flame, toward the scene colour
       g = ctx.createLinearGradient(0, yt, 0, yt + H * .95);
       g.addColorStop(0, 'rgba(22,29,37,0)'); g.addColorStop(.3, 'rgba(22,29,37,.18)'); g.addColorStop(1, 'rgba(10,14,18,.52)');
       ctx.fillStyle = g; ctx.fillRect(cx - rx, yt, rx * 2, bodyH + ry * 2);
+      if (dark > 0) { ctx.fillStyle = `rgba(8,12,16,${dark})`; ctx.fillRect(cx - rx, yt - ry, rx * 2, bodyH + ry * 3); }
       // faint warmth from the flame
       ctx.globalCompositeOperation = 'lighter';
       const R = W * 1.3;
@@ -238,8 +332,10 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     let g = ctx.createRadialGradient(cx, yt, 0, cx, yt, rx);
     g.addColorStop(0, 'rgb(196,184,168)'); g.addColorStop(1, 'rgb(168,160,150)');
     ctx.fillStyle = g; ctx.fill();
-    // melt pool: a faint, soft warm ellipse
+    if (dark > 0) { ctx.fillStyle = `rgba(8,12,16,${dark})`; ctx.fill(); }
+    // melt pool: a faint, soft warm ellipse (it sets once the flame is out)
     const pcy = yt + ry * .08, prx = rx * .78, pry = ry * .72;
+    ctx.globalAlpha = c.alpha * (.45 + .55 * c.lit);
     ctx.save(); ctx.translate(cx, pcy); ctx.scale(1, pry / prx);
     g = ctx.createRadialGradient(0, 0, 0, 0, 0, prx);
     g.addColorStop(0, 'rgba(236,196,148,.55)'); g.addColorStop(.6, 'rgba(226,186,140,.30)'); g.addColorStop(1, 'rgba(220,180,136,0)');
@@ -254,10 +350,11 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     const tipY = wy - wickH;
     const fyb = wy - wickH * .72;
     const fx = cx;
-    const hh = Hf * fl.h, ww = Hf * .27;
+    const hh = Hf * fl.h, ww = Hf * .27 * (.5 + .5 * c.lit);
     ctx.save();
     ctx.globalAlpha = c.alpha;
     ctx.globalCompositeOperation = 'lighter';
+    if (c.lit > .004) {
     // soft glow around the flame
     let R = Hf * 2.4;
     let g = ctx.createRadialGradient(fcx, fcy, 0, fcx, fcy, R);
@@ -277,6 +374,7 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     g = ctx.createLinearGradient(0, fyb - hh * .65, 0, fyb);
     g.addColorStop(0, 'rgba(255,225,185,0)'); g.addColorStop(.6, 'rgba(255,226,186,.26)'); g.addColorStop(1, 'rgba(255,232,200,.34)');
     ctx.fillStyle = g; ctx.fill();
+    }
     ctx.globalCompositeOperation = 'source-over';
     // wick: thin and muted
     ctx.strokeStyle = 'rgba(52,44,40,.75)'; ctx.lineWidth = Math.max(1.2, W * .014); ctx.lineCap = 'round';
@@ -284,14 +382,52 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     ctx.restore();
   }
 
-  function drawMotes(t, fcx, fcy) {
+  // After the flame is put out: the wick glows for a few seconds and a thin wisp of smoke
+  // rises, drifting and thinning. Parcel age (te) sets how thick it is; time t sets the sway.
+  function drawSmoke(c, yt, t) {
+    const a = c.ext;
+    if (a < 0 || c.lit > .5) return;
+    const wy = yt + ry * .1, tipX = cx + wickH * .12, tipY = wy - wickH;
+    const flick = .85 + .15 * Math.sin(t * 13) * Math.sin(t * 4.7);
+    const ea = Math.exp(-Math.max(0, a - .2) / 2.4) * .9 * flick * c.pres;   // glowing wick
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (ea > .02) {
+      const R = W * .09;
+      const g = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, R);
+      glowGrad(g, 255, 150, 80, ea * .8);
+      ctx.fillStyle = g; ctx.fillRect(tipX - R, tipY - R, R * 2, R * 2);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (a > .3) {
+      const N = 46, sMax = Math.min(1, a / SMOKE_T), Lh = H * .5;
+      for (let i = 0; i < N; i++) {
+        const s = sMax * i / (N - 1), te = a - s * SMOKE_T;                // te: when this parcel left the wick
+        let amp = Math.exp(-te / 3.4) * Math.min(1, (a - .3) / .6) * Math.pow(1 - s, 1.25) * c.pres;
+        amp *= smooth((sMax - s) / Math.max(.06, sMax * .3));             // soft head
+        if (amp < .004) continue;
+        const sway = Math.sin(s * 6.5 - t * .9 + te * .35) * W * .22 * Math.pow(s, .8)
+                   + Math.sin(s * 2.7 + t * .5 + 1.7) * W * .30 * s * s;
+        const x = tipX + sway, y = tipY - s * Lh, r = W * (.05 + .27 * s);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        const al = amp * .16;
+        g.addColorStop(0, `rgba(206,211,219,${al.toFixed(4)})`);
+        g.addColorStop(.55, `rgba(200,206,215,${(al * .35).toFixed(4)})`);
+        g.addColorStop(1, 'rgba(200,206,215,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawMotes(t, fcx, fcy, lit) {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     const span = H * .9;
     for (const m of motes) {
       const y = fcy + span * .6 - ((m.y * span * 1.4 + t * m.v) % (span * 1.4));
       const x = cx + m.x + Math.sin(t * .15 + m.p) * 14;
       const dx = x - fcx, dy = y - fcy, d = Math.hypot(dx, dy);
-      const a = Math.max(0, 1 - d / (W * 2.6)) * .12 * (.6 + .4 * Math.sin(t * .7 + m.p));
+      const a = Math.max(0, 1 - d / (W * 2.6)) * .12 * lit * (.6 + .4 * Math.sin(t * .7 + m.p));
       if (a < .01) continue;
       ctx.fillStyle = `rgba(239,185,152,${a})`; ctx.beginPath(); ctx.arc(x, y, m.s, 0, 6.3); ctx.fill();
     }
@@ -310,7 +446,7 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     for (let k = 0; k < 12; k++) {
       const y = base - H * (1 - k / 12);
       let a = 0;
-      for (const c of cs) a += c.alpha * ((k / 12 < c.tau / PERIOD - 1e-6) ? .16 : .5);
+      for (const c of cs) a += c.pres * ((k / 12 < c.tau / PERIOD - 1e-6) ? .16 : .5);
       const major = k % 6 === 0;
       const len = major ? 10 : 6;
       ctx.strokeStyle = `rgba(185,192,203,${a})`; ctx.lineWidth = 1;
@@ -323,7 +459,7 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     // faint level marker toward the wax top
     for (const c of cs) {
       const y = yTopAt(c.tau);
-      ctx.globalAlpha = c.alpha;
+      ctx.globalAlpha = c.pres;
       const g = ctx.createLinearGradient(x2, 0, cx - rx, 0);
       g.addColorStop(0, 'rgba(239,185,152,.16)'); g.addColorStop(1, 'rgba(239,185,152,0)');
       ctx.strokeStyle = g; ctx.lineWidth = 1;
@@ -351,13 +487,22 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     const geo = cs.map(c => {
       const yt = yTopAt(c.tau);
       const wy = yt + ry * .1, fyb = wy - wickH * .72;
-      const fcx = cx + fl.lean * Hf * .5, fcy = fyb - Hf * fl.h * .38;
-      return { c, yt, fcx, fcy };
+      const f = Object.assign({}, fl, { I: fl.I * c.lit, h: fl.h * c.lit });   // flame strength follows c.lit
+      const fcx = cx + fl.lean * Hf * .5, fcy = fyb - Hf * f.h * .38;
+      return { c, f, yt, fcx, fcy, runs: runnels(c.tau) };
     });
-    for (const o of geo) drawLight(o.c, fl, o.fcx, o.fcy);
-    for (const o of geo) { drawBody(o.c, fl, o.yt, o.fcx, o.fcy); drawFlame(o.c, fl, o.yt, o.fcx, o.fcy); }
-    const dom = geo.reduce((a, b) => (b.c.alpha > a.c.alpha ? b : a));
-    drawMotes(t, dom.fcx, dom.fcy);
+    for (const o of geo) {
+      ctx.save(); ctx.translate(o.c.x, 0);
+      drawShadow();
+      drawLight(o.c, o.f, o.fcx, o.fcy);
+      drawBody(o.c, o.f, o.yt, o.runs);
+      drawFeet(o.runs, o.c);
+      drawFlame(o.c, o.f, o.yt, o.fcx, o.fcy);
+      drawSmoke(o.c, o.yt, t);
+      ctx.restore();
+    }
+    const dom = geo.reduce((a, b) => (b.c.lit > a.c.lit ? b : a));
+    if (dom.c.lit > .01) drawMotes(t, dom.fcx + dom.c.x, dom.fcy, dom.c.lit);
     drawRuler(cs, t);
   }
 
