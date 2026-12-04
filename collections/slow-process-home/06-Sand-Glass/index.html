@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sand Glass — The Hour</title>
+<style>
+:root {
+  --fg: #f4f5f7; --muted: #b9c0cb; --accent: #efb998; --glow: rgba(240,190,140,.22);
+  --bg1: #3b2a1f; --bg2: #1f150f; --bg3: #080504;
+}
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; color:var(--fg); }
+#scene { position:relative; width:100%; height:100%; overflow:hidden; background: radial-gradient(ellipse at 50% 42%, var(--bg1), var(--bg2) 55%, var(--bg3) 100%); isolation:isolate; }
+canvas.bg { position:absolute; inset:0; width:100%; height:100%; }
+.vignette { position:absolute; inset:0; background: radial-gradient(circle at center, transparent 42%, rgba(0,0,0,.12) 72%, rgba(0,0,0,.46) 100%); pointer-events:none; }
+.readout { position:absolute; left:min(5.2vw, 96px); bottom:min(6.4vh, 60px); display:flex; flex-direction:column; align-items:flex-start; gap:min(1.2vh, 10px); white-space:nowrap; font-variant-numeric: tabular-nums; text-shadow:0 0 12px color-mix(in oklab, var(--glow) 60%, transparent); }
+.day { font-size: clamp(11px, 1.1vw, 14px); letter-spacing:.45em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 8%); }
+.rule { width:min(22vw, 200px); height:1px; background:linear-gradient(90deg, color-mix(in oklab, var(--accent) 78%, white 12%), transparent); opacity:.65; box-shadow:0 0 12px color-mix(in oklab, var(--glow) 50%, transparent); }
+.date { font-size: clamp(12px, 1.2vw, 16px); letter-spacing:.16em; text-transform:uppercase; color: var(--muted); opacity:.95; }
+.time { display:inline-flex; align-items:flex-end; position:relative; font-size: clamp(34px, 5vw, 72px); font-weight:260; letter-spacing:.08em; color: color-mix(in oklab, var(--fg) 95%, white 5%); text-shadow:0 0 16px color-mix(in oklab, var(--glow) 72%, transparent); line-height:1; }
+.ampm { margin-left:.5em; margin-bottom:.12em; font-size:.3em; letter-spacing:.18em; color: var(--muted); }
+.label { position:absolute; bottom:min(3.2vh,24px); left:50%; transform:translateX(-50%); font-size:11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.62; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div id="scene">
+  <canvas id="bg" class="bg"></canvas>
+  <div class="readout">
+    <div class="day" id="day">THURSDAY</div>
+    <div class="rule"></div>
+    <div class="date" id="date">DECEMBER 3, 2026</div>
+    <div class="time"><span id="timeNum">12:20</span><span class="ampm" id="ampm">PM</span></div>
+  </div>
+  <div class="vignette"></div>
+  <div class="label">Sand Glass</div>
+</div>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const tParam = q.has('t') && q.get('t') !== '' && !isNaN(parseFloat(q.get('t'))) ? parseFloat(q.get('t')) : null;
+  const still = q.has('still');
+
+  const scene = document.getElementById('scene');
+  const canvas = document.getElementById('bg');
+  const ctx = canvas.getContext('2d');
+  const dayEl = document.getElementById('day'), dateEl = document.getElementById('date');
+  const timeEl = document.getElementById('timeNum'), ampmEl = document.getElementById('ampm');
+
+  // ---------- deterministic random ----------
+  let seed = 90210;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // ---------- glass geometry (local units; 100 units = full height incl. caps) ----------
+  const L = 42, R = 23, RN = 2.5, TH = 0.85, TM = 0.5, SLOPE = 0.75;
+  function rOut(a) {
+    a = Math.abs(a); const t = clamp(a / L, 0, 1); let g;
+    if (t < TM) { const x = t / TM; g = Math.pow(1 - Math.pow(1 - x, 2.2), 1 / 2.2); }
+    else { const x = (t - TM) / (1 - TM); g = Math.sqrt(1 - 0.68 * x * x); }
+    return RN + (R - RN) * g;
+  }
+  const rIn = a => Math.max(rOut(a) - TH, 1.0);
+  const rSand = a => rIn(a) - 0.12;
+
+  // ---------- sand tables ----------
+  const NS = 168, DA = L / NS;
+  const rS = new Float32Array(NS); for (let i = 0; i < NS; i++) rS[i] = rSand((i + .5) * DA);
+  let Vin = 0; for (let i = 0; i < NS; i++) Vin += Math.PI * rS[i] * rS[i] * DA;
+  const VS = 0.46 * Vin;                       // total sand in the glass
+  // heap (bottom): volume of cone-shaped heap of apex height A
+  const heapV = new Float32Array(NS + 1);
+  for (let k = 0; k <= NS; k++) {
+    const A = k * DA; let v = 0;
+    for (let j = 0; j < NS; j++) { const l = (j + .5) * DA; if (l >= A) break; const r = rS[NS - 1 - j]; const c = (A - l) / SLOPE; const e = Math.min(r, c); v += Math.PI * e * e * DA; }
+    heapV[k] = v;
+  }
+  function heapApex(V) {
+    if (V <= 0) return 0; if (V >= heapV[NS]) return L;
+    let lo = 0, hi = NS; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (heapV[m] <= V) lo = m; else hi = m; }
+    return (lo + (V - heapV[lo]) / Math.max(1e-6, heapV[hi] - heapV[lo])) * DA;
+  }
+  // crater (top): dish apex at height D above neck, sand along walls; rim = where crater meets wall
+  const D0 = -40, DSTEP = 0.25, ND = Math.round((L + 6 - D0) / DSTEP) + 1;
+  const craterV = new Float32Array(ND), craterRim = new Float32Array(ND);
+  for (let k = 0; k < ND; k++) {
+    const D = D0 + k * DSTEP; let v = 0, rim = 0;
+    for (let i = 0; i < NS; i++) { const a = (i + .5) * DA; const c = clamp((a - D) / SLOPE, 0, rS[i]); v += Math.PI * (rS[i] * rS[i] - c * c) * DA; if (c < rS[i] - 1e-4) rim = (i + 1) * DA; }
+    craterV[k] = v; craterRim[k] = rim;
+  }
+  function craterFor(V) {  // returns {D, rim}
+    if (V <= 1e-3) return { D: D0, rim: 0 };
+    let lo = 0, hi = ND - 1; if (V >= craterV[hi]) return { D: D0 + hi * DSTEP, rim: L };
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (craterV[m] <= V) lo = m; else hi = m; }
+    const f = (V - craterV[lo]) / Math.max(1e-6, craterV[hi] - craterV[lo]);
+    return { D: D0 + (lo + f) * DSTEP, rim: lerp(craterRim[lo], craterRim[hi], f) };
+  }
+  const TOPFULL = craterFor(VS);                 // rim height when top bulb is freshly full
+  const HEAPFULL = heapApex(VS);
+
+  // static speckles for sand texture / sparkle (in glass-local coords)
+  const dots = [], glints = [];
+  for (let i = 0; i < 900; i++) { const y = (rnd() * 2 - 1) * L; const x = (rnd() * 2 - 1) * R; dots.push([x, y, rnd() < .5 ? 0 : 1, .2 + rnd() * .22]); }
+  for (let i = 0; i < 70; i++) { glints.push([(rnd() * 2 - 1) * R * .8, (rnd() * 2 - 1) * L * .9, rnd() * 6.28, .6 + rnd() * 1.4]); }
+
+  // ---------- canvas / layout ----------
+  let w = 0, h = 0, dpr = 1, U = 5, CX = 0, CY = 0;
+  const motes = [];
+  function resize() {
+    const r = scene.getBoundingClientRect(); w = r.width; h = r.height;
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    U = Math.min(0.55 * h / 100, 0.78 * w / 90);
+    CX = w / 2; CY = h * 0.545;
+    motes.length = 0;
+    for (let i = 0; i < 34; i++) motes.push({ x: Math.random() * w, y: Math.random() * h, r: .6 + Math.random() * 1.4, p: Math.random() * 6.28, v: .1 + Math.random() * .25, a: .05 + Math.random() * .12 });
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- time ----------
+  function nowSec() { return tParam !== null ? tParam : Date.now() / 1000; }
+
+  // ---------- grains ----------
+  const G = 90;                       // gravity (units/s^2)
+  const grains = [], slides = [];
+  for (let i = 0; i < 60; i++) grains.push({ tau: -rnd() * 1.4, x0: (rnd() - .5) * .8, sz: .16 + rnd() * .16, tone: rnd(), ph: rnd() * 6.28, v0: 6 + rnd() * 8 });
+  let ya = L, streamOn = false, tAnim = 0, lastNow = null;
+  function stepGrains(dt, yApex) {
+    for (const g of grains) {
+      g.tau += dt;
+      if (g.tau >= 0) {
+        const y = -1 + g.v0 * g.tau + .5 * G * g.tau * g.tau;
+        if (y >= yApex) {
+          g.tau = -rnd() * .25;
+          if (yApex < L - 1 && rnd() < .55 && slides.length < 30) slides.push({ x: (rnd() - .5) * .6, dir: rnd() < .5 ? -1 : 1, v: 1.5 + rnd() * 3, life: .35 + rnd() * .5, age: 0 });
+        }
+      }
+    }
+    for (let i = slides.length - 1; i >= 0; i--) { const s = slides[i]; s.age += dt; s.x += s.dir * s.v * dt; s.v *= .985; if (s.age > s.life) slides.splice(i, 1); }
+  }
+
+  // ---------- drawing helpers (ang = glass rotation, world-fixed lighting) ----------
+  let ang = 0, ca = 1, sa = 0;
+  const toLocal = (wx, wy) => [wx * ca + wy * sa, -wx * sa + wy * ca];
+  const toWorld = (lx, ly) => [lx * ca - ly * sa, lx * sa + ly * ca];
+  function objGrad(cx, cy, hw, stops) {   // gradient along world X across object at local (cx,cy)
+    const wc = toWorld(cx, cy); const a = toLocal(wc[0] - hw, wc[1]), b = toLocal(wc[0] + hw, wc[1]);
+    const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); for (const s of stops) g.addColorStop(s[0], s[1]); return g;
+  }
+  function objGradV(cx, cy, hh, stops) {  // along world Y
+    const wc = toWorld(cx, cy); const a = toLocal(wc[0], wc[1] - hh), b = toLocal(wc[0], wc[1] + hh);
+    const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); for (const s of stops) g.addColorStop(s[0], s[1]); return g;
+  }
+  function bulbPath(sign, fn, from, to, step) {
+    ctx.moveTo(fn(from), sign * from);
+    for (let a = from + step; a < to; a += step) ctx.lineTo(fn(a), sign * a);
+    ctx.lineTo(fn(to), sign * to);
+    for (let a = to; a > from; a -= step) ctx.lineTo(-fn(a), sign * a);
+    ctx.lineTo(-fn(from), sign * from); ctx.closePath();
+  }
+  function outerPath() {   // whole glass outline, top to bottom
+    ctx.moveTo(-rOut(L), -L);
+    for (let y = -L; y <= L; y += 1) ctx.lineTo(rOut(y), y);
+    for (let y = L; y >= -L; y -= 1) ctx.lineTo(-rOut(y), y);
+    ctx.closePath();
+  }
+
+  let sandFill = null;
+  function sandStyle() {
+    return objGrad(0, 0, R, [[0, '#f3d79b'], [.3, '#e6bb72'], [.7, '#c9944b'], [1, '#98692f']]);
+  }
+  function drawTexture(alpha, tt) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(72,40,10,.42)'; ctx.beginPath();
+    for (const d of dots) if (d[2] === 0) ctx.rect(d[0], d[1], d[3], d[3]); ctx.fill();
+    ctx.fillStyle = 'rgba(255,238,190,.5)'; ctx.beginPath();
+    for (const d of dots) if (d[2] === 1) ctx.rect(d[0], d[1], d[3], d[3]); ctx.fill();
+    // sheen: soft diagonal warm light
+    const sg = objGrad(0, 0, R, [[0, 'rgba(255,240,200,.20)'], [.35, 'rgba(255,230,170,.06)'], [.6, 'rgba(0,0,0,0)'], [1, 'rgba(40,20,0,.22)']]);
+    ctx.fillStyle = sg; ctx.fillRect(-R - 2, -L - 2, 2 * R + 4, 2 * L + 4);
+    // twinkle
+    ctx.fillStyle = '#fff4d0';
+    for (const gl of glints) { const s = Math.pow(Math.max(0, Math.sin(tt * gl[3] + gl[2])), 10); if (s < .05) continue; ctx.globalAlpha = alpha * s * .85; ctx.fillRect(gl[0] - .22, gl[1] - .22, .44, .44); ctx.fillRect(gl[0] - .6, gl[1] - .07, 1.2, .14); }
+    ctx.globalAlpha = alpha;
+  }
+  function paintSand(alpha, pathFn, tt) {
+    if (alpha <= 0.003) return;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.beginPath(); pathFn(); ctx.fillStyle = sandStyle(); ctx.fill(); ctx.clip();
+    drawTexture(alpha, tt);
+    ctx.restore();
+  }
+  // shape builders
+  function heapShape(A) {
+    return () => {
+      const n = 40; ctx.moveTo(0, L - A);
+      for (let k = 1; k <= n; k++) { const l = A * (1 - k / n); const wd = Math.min(rSand(L - l), (A - l) / SLOPE); ctx.lineTo(wd, L - l); }
+      for (let k = n; k >= 0; k--) { const l = A * (1 - k / n); const wd = Math.min(rSand(L - l), (A - l) / SLOPE); ctx.lineTo(-wd, L - l); }
+      ctx.closePath();
+    };
+  }
+  function topShape(rim, sign) {   // sand pooled around neck up to rim height, in bulb of given sign (-1 = upper)
+    return () => {
+      const n = Math.max(2, Math.ceil(rim / 1)); ctx.moveTo(0, 0);
+      for (let k = 0; k <= n; k++) { const a = rim * k / n; ctx.lineTo(rSand(a), sign * a); }
+      const rx = rSand(rim), ry = Math.max(.1, rx * .26);
+      ctx.ellipse(0, sign * rim, rx, ry, 0, 0, Math.PI, sign < 0);   // back rim arc
+      for (let k = n; k >= 0; k--) { const a = rim * k / n; ctx.lineTo(-rSand(a), sign * a); }
+      ctx.closePath();
+    };
+  }
+  function craterShade(rim, sign, depthAlpha) {
+    if (rim < 0.8 || depthAlpha <= 0.003) return;
+    const rx = rSand(rim), ry = Math.max(.1, rx * .26);
+    ctx.save(); ctx.globalAlpha = depthAlpha;
+    ctx.beginPath(); ctx.ellipse(0, sign * rim, rx * .93, ry * .86, 0, 0, Math.PI * 2);
+    const gr = ctx.createLinearGradient(0, sign * (rim - ry), 0, sign * (rim + ry));
+    // sand surface seen slightly from above: far wall lit, near part in shadow
+    const upIsNeg = sign < 0 ? 1 : -1;
+    if (ca >= 0) { gr.addColorStop(0, 'rgba(255,226,165,.16)'); gr.addColorStop(.55, 'rgba(110,66,22,.26)'); gr.addColorStop(1, 'rgba(70,40,12,.22)'); }
+    else { gr.addColorStop(1, 'rgba(255,226,165,.16)'); gr.addColorStop(.45, 'rgba(110,66,22,.26)'); gr.addColorStop(0, 'rgba(70,40,12,.22)'); }
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.lineWidth = .3; ctx.strokeStyle = 'rgba(255,238,190,.42)'; ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- frame (caps, pillars) ----------
+  function roundRect(x, y, ww, hh, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + ww - r, y); ctx.quadraticCurveTo(x + ww, y, x + ww, y + r);
+    ctx.lineTo(x + ww, y + hh - r); ctx.quadraticCurveTo(x + ww, y + hh, x + ww - r, y + hh); ctx.lineTo(x + r, y + hh);
+    ctx.quadraticCurveTo(x, y + hh, x, y + hh - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  const grain = []; for (let i = 0; i < 14; i++) grain.push([rnd(), rnd(), .2 + rnd() * .5, rnd()]);
+  function drawCap(s) {
+    // s = -1 top cap, +1 bottom cap (glass-local); cap occupies |y| 42..50
+    const sg = (y0, hh) => s < 0 ? -y0 - hh : y0;
+    const wood = (cx, cy, hw) => objGrad(cx, cy, hw, [[0, '#a8743f'], [.25, '#8a5a30'], [.7, '#5f3b20'], [1, '#3e2514']]);
+    // main disc
+    let y0 = sg(42.4, 4.2);
+    ctx.fillStyle = wood(0, s * 44.5, 34); roundRect(-34, y0, 68, 4.2, 1.5); ctx.fill();
+    // grain lines
+    ctx.save(); roundRect(-34, y0, 68, 4.2, 1.5); ctx.clip(); ctx.lineWidth = .12; ctx.strokeStyle = 'rgba(40,20,8,.35)';
+    ctx.beginPath(); for (const g of grain) { const yy = y0 + .4 + g[0] * 3.4; const x1 = -34 + g[1] * 40; ctx.moveTo(x1, yy); ctx.lineTo(x1 + 8 + g[2] * 26, yy + (g[3] - .5) * .3); } ctx.stroke();
+    ctx.restore();
+    // brass ring
+    const brass = (cx, cy, hw) => objGrad(cx, cy, hw, [[0, '#f0cf8a'], [.3, '#d3a553'], [.65, '#9b6f2c'], [1, '#6b4a1c']]);
+    let y1 = sg(46.6, .9);
+    ctx.fillStyle = brass(0, s * 47, 31.5); roundRect(-31.5, y1, 63, .9, .3); ctx.fill();
+    // upper moulding
+    let y2 = sg(47.5, 2.5);
+    ctx.fillStyle = wood(0, s * 48.7, 29); roundRect(-29, y2, 58, 2.5, 1.2); ctx.fill();
+    // soft light on the edge that faces up
+    const upOuter = Math.max(0, -s * ca), upInner = Math.max(0, s * ca);
+    ctx.lineWidth = .28; ctx.lineCap = 'round';
+    if (upOuter > .02) { ctx.strokeStyle = `rgba(255,222,170,${.5 * upOuter})`; const yy = s < 0 ? -50 + .3 : 50 - .3; ctx.beginPath(); ctx.moveTo(-26, yy); ctx.lineTo(26, yy); ctx.stroke(); }
+    if (upInner > .02) { ctx.strokeStyle = `rgba(255,222,170,${.5 * upInner})`; const yy = s < 0 ? -42.4 - .25 : 42.4 + .25; ctx.beginPath(); ctx.moveTo(-31, yy); ctx.lineTo(31, yy); ctx.stroke(); }
+  }
+  function drawPillar(x) {
+    const g = objGrad(x, 0, 1.3, [[0, '#f2d28f'], [.3, '#cf9f4c'], [.7, '#8d6228'], [1, '#5f4119']]);
+    ctx.fillStyle = g; roundRect(x - 1.05, -42.4, 2.1, 84.8, 1); ctx.fill();
+    // collars
+    for (const y of [-40.5, -36, 36, 40.5]) { ctx.fillStyle = objGrad(x, y, 1.9, [[0, '#f6dba0'], [.35, '#d3a553'], [1, '#6b4a1c']]); roundRect(x - 1.55, y - .65, 3.1, 1.3, .6); ctx.fill(); }
+    // bead
+    ctx.fillStyle = objGrad(x, 0, 1.8, [[0, '#f6dba0'], [.4, '#c99a48'], [1, '#6b4a1c']]); ctx.beginPath(); ctx.ellipse(x, 0, 1.55, 2.3, 0, 0, 7); ctx.fill();
+  }
+
+  // ---------- glass look ----------
+  function drawGlassBack() {
+    ctx.beginPath(); outerPath();
+    ctx.fillStyle = objGrad(0, 0, R, [[0, 'rgba(255,236,205,.10)'], [.15, 'rgba(255,236,205,.03)'], [.85, 'rgba(255,236,205,.03)'], [1, 'rgba(255,236,205,.12)']]);
+    ctx.fill();
+  }
+  function drawGlassFront() {
+    ctx.beginPath(); outerPath();
+    ctx.lineJoin = 'round'; ctx.lineWidth = .42; ctx.strokeStyle = 'rgba(255,238,212,.34)'; ctx.stroke();
+    ctx.lineWidth = .18; ctx.strokeStyle = 'rgba(255,240,220,.16)';
+    ctx.beginPath(); for (const sgn of [-1, 1]) bulbPath(sgn, rIn, 0.6, L - 0.2, 1); ctx.stroke();
+    // highlight strokes (left light), cross-faded while turning
+    const hl = (side, alpha) => {
+      if (alpha < .01) return;
+      ctx.lineCap = 'round';
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        for (let a = 5; a <= L - 4; a += 1) { const x = side * (rOut(a) - 2.2); if (a === 5) ctx.moveTo(x, sgn * a); else ctx.lineTo(x, sgn * a); }
+        ctx.lineWidth = .7; ctx.strokeStyle = `rgba(255,248,236,${.40 * alpha})`; ctx.stroke();
+        ctx.beginPath();
+        for (let a = 12; a <= L - 12; a += 1) { const x = side * (rOut(a) - 3.6); if (a === 12) ctx.moveTo(x, sgn * a); else ctx.lineTo(x, sgn * a); }
+        ctx.lineWidth = .3; ctx.strokeStyle = `rgba(255,248,236,${.22 * alpha})`; ctx.stroke();
+        // faint rim light on opposite side
+        ctx.beginPath();
+        for (let a = 8; a <= L - 8; a += 1) { const x = -side * (rOut(a) - 1.7); if (a === 8) ctx.moveTo(x, sgn * a); else ctx.lineTo(x, sgn * a); }
+        ctx.lineWidth = .35; ctx.strokeStyle = `rgba(255,214,168,${.13 * alpha})`; ctx.stroke();
+      }
+    };
+    hl(-1, Math.max(0, ca)); hl(1, Math.max(0, -ca));
+    // soft window reflection
+    ctx.save(); ctx.beginPath(); outerPath(); ctx.clip();
+    for (const sgn of [-1, 1]) {
+      const a1 = Math.max(0, ca), a2 = Math.max(0, -ca);
+      for (const [side, al] of [[-1, a1], [1, a2]]) {
+        if (al < .01) continue;
+        ctx.fillStyle = `rgba(255,240,215,${.05 * al})`;
+        ctx.beginPath(); const x0 = side * 10, yy = sgn * 22;
+        ctx.moveTo(x0 - 1.8, yy - 9); ctx.lineTo(x0 + 1.2, yy - 9); ctx.lineTo(x0 + 3.8, yy + 8); ctx.lineTo(x0 + .8, yy + 8); ctx.closePath(); ctx.fill();
+      }
+    }
+    ctx.restore();
+    // neck band (brass wire)
+    ctx.fillStyle = objGrad(0, 0, RN + 1.6, [[0, '#f0cf8a'], [.4, '#c99a48'], [1, '#6b4a1c']]);
+    roundRect(-(RN + 1.2), -.85, 2 * (RN + 1.2), 1.7, .6); ctx.fill();
+  }
+
+  // ---------- main draw ----------
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const TURN = 2.0;
+
+  function drawBackdrop(t) {
+    ctx.clearRect(0, 0, w, h);
+    let g = ctx.createRadialGradient(CX, CY - h * .02, 0, CX, CY - h * .02, h * .62);
+    g.addColorStop(0, 'rgba(255,196,128,.20)'); g.addColorStop(.45, 'rgba(255,170,100,.07)'); g.addColorStop(1, 'rgba(255,170,100,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    g = ctx.createRadialGradient(w * .12, h * .1, 0, w * .12, h * .1, h * .7);
+    g.addColorStop(0, 'rgba(255,205,150,.10)'); g.addColorStop(1, 'rgba(255,205,150,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // shelf / table shadow band
+    const sy = CY + 56 * U;
+    g = ctx.createLinearGradient(0, sy, 0, h);
+    g.addColorStop(0, 'rgba(8,4,2,0)'); g.addColorStop(.25, 'rgba(8,4,2,.14)'); g.addColorStop(1, 'rgba(8,4,2,.26)');
+    ctx.fillStyle = g; ctx.fillRect(0, sy, w, h - sy);
+    
+    // dust motes in lamplight
+    for (const m of motes) {
+      const x = m.x + Math.sin(t * .13 * m.v * 4 + m.p) * 18, y = (m.y - t * m.v * 3 + h * 10) % h;
+      const dd = Math.hypot(x - CX, y - CY) / (h * .55), a = m.a * Math.max(0, 1 - dd);
+      if (a < .004) continue; ctx.fillStyle = `rgba(255,222,170,${a * 2.2})`; ctx.beginPath(); ctx.arc(x, y, m.r, 0, 6.2832); ctx.fill();
+    }
+    // soft contact glow beneath
+    g = ctx.createRadialGradient(CX, sy, 0, CX, sy, 34 * U); g.addColorStop(0, 'rgba(255,190,120,.10)'); g.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.save(); ctx.translate(0, 0); ctx.fillStyle = g; ctx.fillRect(CX - 40 * U, sy - 8 * U, 80 * U, 24 * U); ctx.restore();
+  }
+
+  function drawGlass(sec, tt) {
+    const turning = sec < TURN;
+    let theta = 0;
+    if (turning) theta = Math.PI * ease(sec / TURN);
+    else { const s = sec - TURN; theta = .028 * Math.exp(-s * 1.7) * Math.sin(s * 8.5); }
+    ang = theta; ca = Math.cos(ang); sa = Math.sin(ang);
+
+    ctx.save(); ctx.translate(CX, CY); ctx.scale(U, U); ctx.rotate(ang);
+    drawGlassBack();
+
+    const p = turning ? 1 : clamp(sec / 3600, 0, 1);
+    if (!turning) {
+      // canonical: top bulb holds (1-p), bottom holds p
+      const topV = (1 - p) * VS, botV = p * VS;
+      const A = heapApex(botV); const cr = craterFor(topV);
+      ya = L - A;
+      ctx.save(); ctx.beginPath(); bulbPath(1, rSand, 0, L, 1); ctx.clip();
+      if (A > .15) { paintSand(1, heapShape(A), tt); }
+      if (A > 3) { ctx.beginPath(); const n = 24; for (let k = 0; k <= n; k++) { const l = A * (1 - k / n); const wd = Math.min(rSand(L - l), (A - l) / SLOPE); if (k === 0) ctx.moveTo(-wd, L - l); else ctx.lineTo(-wd, L - l); } ctx.lineWidth = .4; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,240,205,.55)'; ctx.stroke();
+        ctx.beginPath(); for (let k = 0; k <= 24; k++) { const l = A * (1 - k / 24); const wd = Math.min(rSand(L - l), (A - l) / SLOPE); if (k === 0) ctx.moveTo(wd, L - l); else ctx.lineTo(wd, L - l); } ctx.lineWidth = .25; ctx.strokeStyle = 'rgba(70,40,10,.35)'; ctx.stroke(); }
+      ctx.restore();
+      ctx.save(); ctx.beginPath(); bulbPath(-1, rSand, 0, L, 1); ctx.clip();
+      if (cr.rim > .2) { paintSand(1, topShape(cr.rim, -1), tt); craterShade(cr.rim, -1, 1); }
+      ctx.restore();
+      drawStream(sec, p, A, tt);
+    } else {
+      // turning: heap (bottom) slumps to a level surface in the world frame, then settles into the funnel
+      const f = theta / Math.PI;
+      const A1 = HEAPFULL;
+      const b = sstep(.02, .22, f);
+      ctx.save(); ctx.beginPath(); bulbPath(1, rSand, 0, L, 1); ctx.clip();
+      paintSand(1 - b, heapShape(A1), tt);
+      // level region: world line wl such that area equals heap silhouette area
+      const gridArea = (fn) => { let n = 0; for (let ly = .25; ly < L; ly += .5) { const wd = fn(ly); n += wd * 2 * .5; } return n; };
+      const heapArea = gridArea(ly => { const l = L - ly; return l < A1 ? Math.min(rSand(ly), (A1 - l) / SLOPE) : 0; });
+      // rows in world frame
+      const ROWS = 100, y0 = -50, rowA = new Float32Array(ROWS), dx = .6;
+      for (let r = 0; r < ROWS; r++) {
+        const wy = y0 + r + .5; let cnt = 0;
+        for (let wx = -R; wx <= R; wx += dx) { const lx = wx * ca + wy * sa, ly = -wx * sa + wy * ca; if (ly > 0 && ly < L && Math.abs(lx) < rSand(ly)) cnt++; }
+        rowA[r] = cnt * dx;
+      }
+      let acc = 0, wl = 50;
+      for (let r = ROWS - 1; r >= 0; r--) { if (acc + rowA[r] >= heapArea) { wl = y0 + r + 1 - (heapArea - acc) / Math.max(rowA[r], 1e-6); break; } acc += rowA[r]; wl = y0 + r; }
+      const settle = sstep(.72, 1, f);
+      wl = lerp(wl, -TOPFULL.rim, settle);
+      paintSand(b, () => { const P = [[-200, wl], [200, wl], [200, 200], [-200, 200]]; P.forEach((q, i) => { const l = toLocal(q[0], q[1]); if (i === 0) ctx.moveTo(l[0], l[1]); else ctx.lineTo(l[0], l[1]); }); ctx.closePath(); }, tt);
+      ctx.restore();
+      if (settle > .5) { // dish appears in the very last moments
+        ctx.save(); ctx.beginPath(); bulbPath(1, rSand, 0, L, 1); ctx.clip();
+        craterShade(TOPFULL.rim, 1, sstep(.9, 1, f)); ctx.restore();
+      }
+      streamOn = false;
+    }
+    drawGlassFront();
+    drawPillar(-29.5); drawPillar(29.5);
+    drawCap(-1); drawCap(1);
+    ctx.restore();
+  }
+
+  function drawStream(sec, p, A, tt) {
+    // stream only while sand remains in the top bulb
+    const sTau = sec - TURN;
+    let alpha = clamp((3600 - sec) / 2.5, 0, 1) * sstep(0, .25, sTau);
+    streamOn = alpha > 0.01;
+    if (!streamOn) return;
+    const front = Math.min(ya, -1 + 9 * sTau + .5 * G * sTau * sTau);
+    if (front <= 0) return;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round';
+    const wob = (y) => Math.sin(tt * 3.1 + y * .33) * .13 * Math.min(1, y / 5) + Math.sin(tt * 7.3 + y * .8) * .05;
+    const gl = ctx.createLinearGradient(-1, 0, 1, 0);
+    const trace = () => { ctx.beginPath(); ctx.moveTo(wob(0), -.6); for (let y = 0; y <= front; y += 1.2) ctx.lineTo(wob(y), y); ctx.lineTo(wob(front), front); };
+    trace(); ctx.lineWidth = .62; ctx.strokeStyle = 'rgba(214,160,84,.92)'; ctx.stroke();
+    trace(); ctx.lineWidth = .26; ctx.strokeStyle = 'rgba(255,238,188,.80)'; ctx.stroke();
+    // grains
+    for (const g of grains) {
+      if (g.tau < 0) continue;
+      const y = -1 + g.v0 * g.tau + .5 * G * g.tau * g.tau; if (y > front || y < -.5) continue;
+      const x = wob(y) + g.x0 * (.35 + Math.min(1.1, y / L)) + Math.sin(tt * 5 + g.ph) * .08;
+      ctx.fillStyle = g.tone < .5 ? 'rgba(255,232,172,.95)' : 'rgba(225,170,92,.95)';
+      ctx.fillRect(x - g.sz, y - g.sz * 1.4, g.sz * 2, g.sz * 2.8);
+    }
+    // little slides on the heap
+    for (const s of slides) {
+      const x = s.x, y = ya + SLOPE * Math.abs(x) - .25; if (Math.abs(x) > rSand(y) - .3) continue;
+      ctx.globalAlpha = alpha * (1 - s.age / s.life); ctx.fillStyle = 'rgba(245,215,150,.9)'; ctx.fillRect(x - .16, y - .16, .32, .32);
+    }
+    // soft glow at the heap apex
+    ctx.globalAlpha = alpha * .5; const rg = ctx.createRadialGradient(0, ya, 0, 0, ya, 2.8);
+    rg.addColorStop(0, 'rgba(255,224,160,.45)'); rg.addColorStop(1, 'rgba(255,224,160,0)'); ctx.fillStyle = rg; ctx.fillRect(-3, ya - 3, 6, 6);
+    ctx.restore();
+  }
+
+  // ---------- readout ----------
+  let lastMinKey = '';
+  function readout(T) {
+    const d = new Date(T * 1000), key = d.getMinutes() + ':' + d.getHours() + ':' + d.getDate();
+    if (key === lastMinKey) return; lastMinKey = key;
+    dayEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(d).toUpperCase();
+    dateEl.textContent = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(d).toUpperCase();
+    timeEl.textContent = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+    ampmEl.textContent = d.getHours() < 12 ? 'AM' : 'PM';
+  }
+
+  // ---------- loop ----------
+  let lastDraw = -1e9, warmed = false;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (ts - lastDraw < 30) return;
+    const dt = lastDraw < 0 ? .033 : Math.min(.1, (ts - lastDraw) / 1000);
+    lastDraw = ts;
+    const T = nowSec(), d = new Date(T * 1000);
+    const sec = d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000;
+    if (!warmed) { warmed = true; for (let i = 0; i < 60; i++) stepGrains(1 / 30, ya); }
+    if (!still) { tAnim += dt; stepGrains(dt, ya); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawBackdrop(tAnim);
+    ctx.save(); drawGlass(sec, tAnim); ctx.restore();
+    readout(T);
+  }
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

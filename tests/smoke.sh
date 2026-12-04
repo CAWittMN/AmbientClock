@@ -8,6 +8,7 @@ mkdir -p "$TMP/collections"
 cp -R "$ROOT/collections/retro-futurist" "$TMP/collections/"
 cp -R "$ROOT/collections/quiet-worlds" "$TMP/collections/"
 cp -R "$ROOT/collections/space-and-time" "$TMP/collections/"
+cp -R "$ROOT/collections/slow-process-home" "$TMP/collections/"
 cp "$ROOT/welcome.html" "$TMP/index.html"
 CMD="$ROOT/bin/clock"
 export AMBIENT_CLOCK_DIR="$TMP"
@@ -17,7 +18,8 @@ for id in synthwave metropolis metropolis-abyssal chronotron chronotron-fallout 
           starliner starliner-derelict blackhole blackhole-v2 \
           forest nebula alpine ocean aurora rain \
           supernova solar-system lensing kerr pulsars light-cone gravity-clocks constant-light quasar \
-          half-life entropy foucault gravitational-waves; do
+          half-life entropy foucault gravitational-waves \
+          candle incense ink-water tea-cooling melting-ice sand-glass; do
   "$CMD" use "$id" >/dev/null
   "$CMD" current | grep -F "[$id]" >/dev/null || { echo "FAIL: $id" >&2; exit 1; }
 done
@@ -25,6 +27,12 @@ printf '2\n4\n' | "$CMD" switch >/dev/null
 "$CMD" current | grep -F '[ocean]' >/dev/null
 printf '3\n1\n' | "$CMD" switch >/dev/null
 "$CMD" current | grep -F '[supernova]' >/dev/null || { echo 'FAIL: collection 3 menu' >&2; exit 1; }
+printf '4\n2\n' | "$CMD" switch >/dev/null
+"$CMD" current | grep -F '[incense]' >/dev/null || { echo 'FAIL: collection 4 menu' >&2; exit 1; }
+"$CMD" use ink >/dev/null
+"$CMD" current | grep -F '[ink-water]' >/dev/null || { echo 'FAIL: ink-water alias' >&2; exit 1; }
+"$CMD" use hourglass >/dev/null
+"$CMD" current | grep -F '[sand-glass]' >/dev/null || { echo 'FAIL: sand-glass alias' >&2; exit 1; }
 "$CMD" use stellar-cycle >/dev/null
 "$CMD" current | grep -F '[supernova]' >/dev/null || { echo 'FAIL: supernova alias' >&2; exit 1; }
 "$CMD" use orrery >/dev/null
@@ -53,7 +61,7 @@ printf '3\n1\n' | "$CMD" switch >/dev/null
 "$CMD" current | grep -F '[gravitational-waves]' >/dev/null || { echo 'FAIL: inspiral alias' >&2; exit 1; }
 "$CMD" use bioshock >/dev/null
 "$CMD" current | grep -F '[metropolis-abyssal]' >/dev/null
-printf 'PASS: 28 clock selections, three-collection menu, aliases and current detection.\n'
+printf 'PASS: 34 clock selections, four-collection menu, aliases and current detection.\n'
 
 # Local origin/main: skip-worktree hides the wallpaper, and update puts it back.
 ORIGIN="$(mktemp -d "${TMPDIR:-/tmp}/ambient-clock-origin.XXXXXX")"
@@ -63,6 +71,7 @@ mkdir -p "$ORIGIN/collections" "$ORIGIN/bin"
 cp -R "$ROOT/collections/retro-futurist" "$ORIGIN/collections/"
 cp -R "$ROOT/collections/quiet-worlds" "$ORIGIN/collections/"
 cp -R "$ROOT/collections/space-and-time" "$ORIGIN/collections/"
+cp -R "$ROOT/collections/slow-process-home" "$ORIGIN/collections/"
 cp "$ROOT/.gitignore" "$ORIGIN/.gitignore"
 cp "$ROOT/bin/clock" "$ORIGIN/bin/clock"
 cp "$ROOT/install.sh" "$ORIGIN/install.sh"

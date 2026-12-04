@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ink in Water — The Hour</title>
+<style>
+:root {
+  --fg: #f4f5f7; --muted: #b9c0cb; --accent: #efb998;
+  --glow: rgba(240,190,155,.20); --bg1: #2a2724; --bg2: #14120f; --bg3: #060504;
+}
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; color:var(--fg); }
+#scene { position:relative; width:100%; height:100%; overflow:hidden; background: radial-gradient(ellipse at 40% 35%, var(--bg1), var(--bg2) 52%, var(--bg3) 100%); isolation:isolate; }
+canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.vignette { position:absolute; inset:0; background: radial-gradient(circle at center, transparent 42%, rgba(0,0,0,.12) 72%, rgba(0,0,0,.46) 100%); pointer-events:none; }
+.readout { position:absolute; left:min(5vw, 76px); bottom:min(7vh, 64px); text-align:left; white-space:nowrap; font-variant-numeric: tabular-nums; text-shadow:0 0 12px color-mix(in oklab, var(--glow) 60%, transparent), 0 1px 10px rgba(0,0,0,.55); }
+.day { font-size: clamp(11px, 1.1vw, 14px); letter-spacing:.45em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 8%); }
+.rule { width:min(20vw, 190px); height:1px; margin:min(1vh,9px) 0; background:linear-gradient(90deg, color-mix(in oklab, var(--accent) 78%, white 12%), transparent); opacity:.65; box-shadow:0 0 12px color-mix(in oklab, var(--glow) 50%, transparent); }
+.date { font-size: clamp(12px, 1.2vw, 16px); letter-spacing:.16em; text-transform:uppercase; color: var(--muted); opacity:.95; margin-bottom:min(1.2vh,10px); }
+.time { display:inline-flex; align-items:flex-end; position:relative; font-size: clamp(34px, 5.4vw, 84px); font-weight:260; letter-spacing:.06em; color: color-mix(in oklab, var(--fg) 95%, white 5%); text-shadow:0 0 16px color-mix(in oklab, var(--glow) 72%, transparent), 0 1px 12px rgba(0,0,0,.5); line-height:1; }
+.ampm { margin-left:.5em; margin-bottom:.14em; font-size:.3em; letter-spacing:.18em; color: var(--muted); }
+.label { position:absolute; bottom:min(3.2vh,24px); left:50%; transform:translateX(-50%); font-size:11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.6; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div id="scene">
+  <canvas id="bg" class="bg"></canvas>
+  <div class="vignette"></div>
+  <div class="readout">
+    <div class="day" id="day">THURSDAY</div>
+    <div class="rule"></div>
+    <div class="date" id="date">DECEMBER 3, 2026</div>
+    <div class="time"><span id="timeNum">2:00</span><span class="ampm" id="ampm">PM</span></div>
+  </div>
+  <div class="label">Ink in Water</div>
+</div>
+<script>
+(() => {
+  const canvas = document.getElementById('bg');
+  const ctx = canvas.getContext('2d');
+  const scene = document.getElementById('scene');
+  const dayEl = document.getElementById('day'), dateEl = document.getElementById('date');
+  const timeEl = document.getElementById('timeNum'), ampmEl = document.getElementById('ampm');
+
+  // ---- time source -------------------------------------------------------
+  const qp = new URLSearchParams(location.search);
+  const frozenT = qp.has('t') && isFinite(parseFloat(qp.get('t'))) ? parseFloat(qp.get('t')) : null;
+  const nowDate = () => new Date(frozenT !== null ? frozenT * 1000 : Date.now());
+
+  // ---- helpers -----------------------------------------------------------
+  const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+  const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const lerp = (a, b, t) => a + (b - a) * t;
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+  // ---- ink model parameters ---------------------------------------------
+  // c(x,y,tau) = A exp(-r^2 / 2 sigma^2), sigma^2 = sigma0^2 + 2 D tau, tau = minute/60.
+  // Evaluated separably with reflecting walls (method of images) so that the
+  // total ink is conserved and the field tends to a uniform tint by :59.
+  const SIGMA0 = 4.0;         // grid cells: the initial visible drop
+  const SIGMA_END = 0.32;     // sigma at tau=1, in units of water depth
+  const K_ABS = 0.50;         // absorbance per unit (mean-normalised) concentration
+  const DROP_T = 3.0;         // seconds of drop animation at the top of the hour
+  const IMPACT = 1.1;         // drop reaches the surface (s)
+  const BLOB_AT = 2.0;        // underwater drop becomes the starting blob (s)
+
+  // ---- geometry ----------------------------------------------------------
+  let W = 0, H = 0, dpr = 1;
+  let G = null;           // glass geometry
+  let bgCanvas = null;    // pre-rendered room (wall, table, lamp)
+  let ink = null;         // ink grid
+  const wall = document.createElement('canvas');
+
+  function buildGeometry() {
+    const g = {};
+    g.cx = W * 0.5;
+    g.h = H * 0.55;
+    g.baseY = H * 0.755;
+    g.topY = g.baseY - g.h;
+    g.rxT = g.h * 0.235;
+    g.rxB = g.rxT * 0.8;
+    g.k = 0.27;                       // ellipse flattening (view slightly from above)
+    g.wt = Math.max(2.5, H * 0.0055); // wall thickness
+    g.bt = g.h * 0.05;                // base thickness
+    g.wb = g.baseY - g.bt;            // water floor centre
+    g.ys = g.topY + g.h * 0.12;       // water surface centre
+    const rOut = y => lerp(g.rxB, g.rxT, (g.baseY - y) / g.h);
+    g.rOut = rOut;
+    g.rS = rOut(g.ys) - g.wt;
+    g.rWb = rOut(g.wb) - g.wt;
+    g.ryS = g.rS * g.k;
+    g.ryB = g.rWb * g.k;
+    g.x0 = g.cx - g.rS; g.x1 = g.cx + g.rS;
+    g.y0 = g.ys; g.y1 = g.wb + g.ryB;
+    g.bw = g.x1 - g.x0; g.bh = g.y1 - g.y0;
+    return g;
+  }
+
+  function buildInk() {
+    const gw = clamp(Math.round(G.bw / 2.6), 56, 120);
+    const gh = Math.round(gw * G.bh / G.bw);
+    const c = document.createElement('canvas');
+    c.width = gw; c.height = gh;
+    const cx = c.getContext('2d');
+    ink = {
+      gw, gh, c, cx,
+      img: cx.createImageData(gw, gh),
+      fx: new Float32Array(gw + 2), fy: new Float32Array(gh + 2),
+      cell: G.bw / gw,
+      avgA: 0,
+    };
+  }
+
+  function buildRoom() {
+    const c = bgCanvas = document.createElement('canvas');
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const hz = H * 0.6;            // table / wall seam
+    // wall
+    let gr = x.createLinearGradient(0, 0, 0, hz);
+    gr.addColorStop(0, '#1b1a1b'); gr.addColorStop(1, '#2a2623');
+    x.fillStyle = gr; x.fillRect(0, 0, W, hz + 2);
+    // lamp (off to the left): warm wash on wall
+    const lx = W * 0.07, ly = H * 0.2;
+    gr = x.createRadialGradient(lx, ly, 0, lx, ly, W * 0.62);
+    gr.addColorStop(0, 'rgba(255,196,128,.38)');
+    gr.addColorStop(0.25, 'rgba(255,176,110,.17)');
+    gr.addColorStop(1, 'rgba(255,170,100,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, W, hz + 2);
+    // lamp bokeh
+    gr = x.createRadialGradient(lx, ly, 0, lx, ly, H * 0.05);
+    gr.addColorStop(0, 'rgba(255,226,180,.55)'); gr.addColorStop(1, 'rgba(255,210,150,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, W * 0.3, H * 0.4);
+    // table
+    gr = x.createLinearGradient(0, hz, 0, H);
+    gr.addColorStop(0, '#4a3220'); gr.addColorStop(0.45, '#33210f'); gr.addColorStop(1, '#190f08');
+    x.fillStyle = gr; x.fillRect(0, hz, W, H - hz);
+    // wood grain (lines run along the table, spacing widens toward the viewer)
+    seed = 11;
+    const N = 150;
+    for (let i = 0; i < N; i++) {
+      const u = rnd();
+      const y = hz + (H - hz) * Math.pow(u, 1.55);
+      const sc = 0.4 + (y - hz) / (H - hz) * 1.4;
+      const dark = rnd() < 0.62;
+      const a = (0.03 + rnd() * 0.07) * (dark ? 1 : 0.8);
+      x.strokeStyle = dark ? `rgba(8,4,2,${a * 2})` : `rgba(255,190,120,${a * 0.7})`;
+      x.lineWidth = (0.6 + rnd() * 1.6) * sc;
+      const ph = rnd() * 6.28, amp = (1 + rnd() * 3) * sc, fr = 0.002 + rnd() * 0.004;
+      x.beginPath();
+      for (let px = -10; px <= W + 10; px += 24) {
+        const yy = y + Math.sin(px * fr + ph) * amp + Math.sin(px * fr * 3.1 + ph * 2) * amp * 0.3;
+        if (px === -10) x.moveTo(px, yy); else x.lineTo(px, yy);
+      }
+      x.stroke();
+    }
+    // a couple of plank seams
+    for (const u of [0.38, 0.77]) {
+      const y = hz + (H - hz) * u;
+      x.fillStyle = 'rgba(6,3,1,.45)'; x.fillRect(0, y, W, 1.6 * (0.6 + u));
+      x.fillStyle = 'rgba(255,200,140,.06)'; x.fillRect(0, y + 1.6 * (0.6 + u), W, 1);
+    }
+    // soft sheen: lamp light across table surface
+    gr = x.createRadialGradient(W * 0.16, H * 0.74, 0, W * 0.16, H * 0.74, W * 0.65);
+    gr.addColorStop(0, 'rgba(255,190,120,.20)'); gr.addColorStop(0.5, 'rgba(255,170,100,.07)'); gr.addColorStop(1, 'rgba(255,160,90,0)');
+    x.fillStyle = gr; x.fillRect(0, hz, W, H - hz);
+    // seam highlight
+    gr = x.createLinearGradient(0, 0, W, 0);
+    gr.addColorStop(0, 'rgba(255,200,140,.30)'); gr.addColorStop(0.6, 'rgba(255,200,140,.08)'); gr.addColorStop(1, 'rgba(255,200,140,.02)');
+    x.fillStyle = gr; x.fillRect(0, hz - 1, W, 2);
+    x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, hz + 1, W, 3);
+  }
+
+  function resize() {
+    const r = scene.getBoundingClientRect();
+    W = Math.max(2, r.width); H = Math.max(2, r.height);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    G = buildGeometry();
+    buildInk();
+    buildRoom();
+    lastDrawn = -1e9;
+  }
+  window.addEventListener('resize', resize);
+
+  // ---- ink field ---------------------------------------------------------
+  // 1D reflected Gaussian, normalised to mean 1 over [0,n)
+  function fill1D(arr, n, mu, sig2) {
+    const inv = 1 / (2 * sig2);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const p = i + 0.5;
+      let v = 0;
+      for (let k = -2; k <= 2; k++) {
+        const a = p - (mu + 2 * n * k), b = p - (-mu + 2 * n * k);
+        v += Math.exp(-a * a * inv) + Math.exp(-b * b * inv);
+      }
+      arr[i] = v; sum += v;
+    }
+    const norm = n / sum;
+    for (let i = 0; i < n; i++) arr[i] *= norm;
+    arr[n] = arr[n - 1]; arr[n + 1] = arr[n - 1];
+  }
+
+  function inkColor(c, out, o) {
+    c = Math.pow(c, 0.5);   // perceptual softening of the dense core (uniform c=1 unchanged)
+    const a = 1 - Math.exp(-K_ABS * c);
+    const d = 1 - Math.exp(-0.42 * c);
+    out[o]     = 86 + (9 - 86) * d;
+    out[o + 1] = 100 + (11 - 100) * d;
+    out[o + 2] = 186 + (36 - 186) * d;
+    out[o + 3] = a * 255;
+    return a;
+  }
+
+  function updateInk(tau, secIntoHour, T) {
+    const { gw, gh, img } = ink;
+    const data = img.data;
+    const sigma2 = SIGMA0 * SIGMA0 + (SIGMA_END * SIGMA_END * gh * gh - SIGMA0 * SIGMA0) * tau;
+    const y0c = (G.ryS * 1.15) / ink.cell + 0.05 * gh;
+    const mu_y = y0c + gh * 0.26 * (1 - Math.exp(-3 * tau));
+    fill1D(ink.fx, gw, gw * 0.5, sigma2);
+    fill1D(ink.fy, gh, mu_y, sigma2);
+    const uni = sstep(0.7, 1.0, tau);
+    const fadeIn = sstep(1.55, 2.5, secIntoHour);
+    const g = Math.min(1, tau * 14) * (1 - sstep(0.6, 0.98, tau)) * fadeIn;
+    const ax = 3.2 * g, ay = 5.0 * g, mod = 0.34 * g;
+    const fx = ink.fx, fy = ink.fy;
+    let asum = 0, p = 0;
+    for (let iy = 0; iy < gh; iy++) {
+      const rowS = Math.sin(iy * 0.06 + T * 0.23);
+      for (let ix = 0; ix < gw; ix++, p += 4) {
+        let sx = ix, sy = iy;
+        if (g > 0.001) {
+          sx += ax * Math.sin(iy * 0.06 + T * 0.23 + 1.7 * Math.sin(ix * 0.07 + T * 0.11));
+          sy += ay * Math.sin(ix * 0.09 - T * 0.17 + 1.3 * Math.sin(iy * 0.05 + T * 0.09));
+          sx = sx < 0 ? 0 : sx > gw - 1 ? gw - 1 : sx;
+          sy = sy < 0 ? 0 : sy > gh - 1 ? gh - 1 : sy;
+        }
+        const i0 = sx | 0, j0 = sy | 0, fxr = sx - i0, fyr = sy - j0;
+        const vx = fx[i0] + (fx[i0 + 1] - fx[i0]) * fxr;
+        const vy = fy[j0] + (fy[j0 + 1] - fy[j0]) * fyr;
+        let c = vx * vy;
+        if (g > 0.001) c *= 1 + mod * Math.sin(ix * 0.2 + iy * 0.02 + T * 0.19) * Math.sin(iy * 0.06 - ix * 0.03 - T * 0.14);
+        c = (c * (1 - uni) + uni) * fadeIn;
+        // tiny dither to avoid banding in the faint tint
+        c += (((ix * 7 + iy * 13) & 7) - 3.5) * 0.0015;
+        asum += inkColor(c < 0 ? 0 : c, data, p);
+      }
+    }
+    ink.avgA = asum / (gw * gh);
+    ink.cx.putImageData(img, 0, 0);
+  }
+
+  // ---- drawing -----------------------------------------------------------
+  function bodyPath() {
+    const g = G;
+    ctx.beginPath();
+    ctx.moveTo(g.cx - g.rS, g.ys);
+    ctx.lineTo(g.cx - g.rWb, g.wb);
+    ctx.ellipse(g.cx, g.wb, g.rWb, g.ryB, 0, Math.PI, 0, true);
+    ctx.lineTo(g.cx + g.rS, g.ys);
+    ctx.ellipse(g.cx, g.ys, g.rS, g.ryS, 0, 0, Math.PI, false);
+    ctx.closePath();
+  }
+
+  function outerPath() {
+    const g = G;
+    ctx.beginPath();
+    ctx.moveTo(g.cx - g.rxT, g.topY);
+    ctx.lineTo(g.cx - g.rxB, g.baseY);
+    ctx.ellipse(g.cx, g.baseY, g.rxB, g.rxB * g.k, 0, Math.PI, 0, true);
+    ctx.lineTo(g.cx + g.rxT, g.topY);
+    ctx.ellipse(g.cx, g.topY, g.rxT, g.rxT * g.k, 0, 0, Math.PI, true);
+    ctx.closePath();
+  }
+
+  function drawTableShadowAndCaustic(T) {
+    const g = G;
+    // contact + cast shadow (light comes from the left, so shadow falls right)
+    let gr = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(0.6, 'rgba(0,0,0,.40)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.translate(g.cx + g.rxB * 1.0, g.baseY + g.rxB * g.k * 0.2);
+    ctx.scale(g.rxB * 2.6, g.rxB * g.k * 1.7);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 6.2832); ctx.fill();
+    ctx.restore();
+    // tight contact shadow
+    ctx.save();
+    ctx.translate(g.cx, g.baseY + 2);
+    ctx.scale(g.rxB * 1.12, g.rxB * g.k * 1.1);
+    gr = ctx.createRadialGradient(0, 0, 0.6, 0, 0, 1);
+    gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 6.2832); ctx.fill();
+    ctx.restore();
+    // light that passes through the water: a warm pool on the table, tinted by the ink
+    const tint = clamp(ink.avgA * 1.15, 0, 0.8);
+    const cr = lerp(255, 120, tint), cg = lerp(214, 140, tint), cb = lerp(160, 235, tint);
+    const wob = 1 + 0.03 * Math.sin(T * 0.4) ;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(g.cx + g.rxB * 1.7, g.baseY + g.rxB * g.k * 0.7);
+    ctx.rotate(-0.04);
+    ctx.scale(g.rxB * 1.15 * wob, g.rxB * g.k * 1.0);
+    gr = ctx.createRadialGradient(-0.2, 0, 0.05, 0, 0, 1);
+    gr.addColorStop(0, `rgba(${cr|0},${cg|0},${cb|0},.34)`);
+    gr.addColorStop(0.7, `rgba(${cr|0},${cg|0},${cb|0},.14)`);
+    gr.addColorStop(1, `rgba(${cr|0},${cg|0},${cb|0},0)`);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 6.2832); ctx.fill();
+    // bright caustic rim of the pool
+    ctx.restore();
+  }
+
+  function drawGlassBackAndWater(T) {
+    const g = G;
+    // glass body (very faint, slightly lit)
+    outerPath();
+    let gr = ctx.createLinearGradient(g.cx - g.rxT, 0, g.cx + g.rxT, 0);
+    gr.addColorStop(0, 'rgba(230,240,245,.15)'); gr.addColorStop(0.5, 'rgba(200,220,230,.05)'); gr.addColorStop(1, 'rgba(160,190,210,.08)');
+    ctx.fillStyle = gr; ctx.fill();
+
+    // thick glass base
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(g.cx, g.baseY, g.rxB, g.rxB * g.k, 0, 0, 6.2832);
+    gr = ctx.createLinearGradient(g.cx - g.rxB, 0, g.cx + g.rxB, 0);
+    gr.addColorStop(0, 'rgba(235,245,250,.36)'); gr.addColorStop(0.5, 'rgba(190,215,228,.20)'); gr.addColorStop(1, 'rgba(150,180,200,.22)');
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.restore();
+
+    // water volume
+    ctx.save();
+    bodyPath(); ctx.clip();
+    gr = ctx.createLinearGradient(g.cx - g.rS, 0, g.cx + g.rS, 0);
+    gr.addColorStop(0, 'rgba(188,208,214,.90)'); gr.addColorStop(0.45, 'rgba(150,180,196,.88)'); gr.addColorStop(1, 'rgba(96,126,150,.90)');
+    ctx.fillStyle = gr; ctx.fillRect(g.x0 - 2, g.y0 - 2, g.bw + 4, g.bh + 4);
+    gr = ctx.createLinearGradient(0, g.y0, 0, g.y1);
+    gr.addColorStop(0, 'rgba(255,255,255,.10)'); gr.addColorStop(0.5, 'rgba(10,30,50,0)'); gr.addColorStop(1, 'rgba(8,24,40,.30)');
+    ctx.fillStyle = gr; ctx.fillRect(g.x0 - 2, g.y0 - 2, g.bw + 4, g.bh + 4);
+    // ink
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(ink.c, g.x0 - 1, g.y0, g.bw + 2, g.bh);
+    // caustic-like light inside the water
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 5; i++) {
+      const fx = g.cx - g.rS * 0.55 + i * g.rS * 0.28 + Math.sin(T * 0.11 + i * 1.9) * g.rS * 0.1;
+      const fyy = g.y0 + g.bh * (0.2 + 0.16 * i) + Math.sin(T * 0.09 + i * 2.3) * g.bh * 0.03;
+      ctx.save();
+      ctx.translate(fx, fyy); ctx.rotate(-0.6 + 0.1 * Math.sin(T * 0.12 + i));
+      ctx.scale(g.rS * 0.55, g.rS * 0.07);
+      const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      cg.addColorStop(0, 'rgba(255,240,215,.08)'); cg.addColorStop(1, 'rgba(255,240,215,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 6.2832); ctx.fill();
+      ctx.restore();
+    }
+    // focused bright line near the floor
+    ctx.strokeStyle = 'rgba(255,236,205,.20)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.ellipse(g.cx, g.wb - 3, g.rWb * 0.86, g.ryB * 0.86, 0, 0.25, 2.2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSurface(T, fadeIn) {
+    const g = G;
+    // water surface seen from above-ish: lighter, picks up the ink near the top
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(g.cx, g.ys, g.rS, g.ryS, 0, 0, 6.2832); ctx.clip();
+    let gr = ctx.createLinearGradient(g.cx - g.rS, 0, g.cx + g.rS, 0);
+    gr.addColorStop(0, 'rgba(206,222,226,.95)'); gr.addColorStop(0.5, 'rgba(168,194,208,.95)'); gr.addColorStop(1, 'rgba(110,140,162,.95)');
+    ctx.fillStyle = gr; ctx.fillRect(g.x0, g.ys - g.ryS - 1, g.bw, g.ryS * 2 + 2);
+    // ink on the surface = top row of the field
+    const row = ink.img.data; // first grid row = surface layer
+    gr = ctx.createLinearGradient(g.x0, 0, g.x1, 0);
+    const S = 14;
+    for (let i = 0; i <= S; i++) {
+      const ix = Math.min(ink.gw - 1, Math.round(i / S * (ink.gw - 1))) * 4;
+      gr.addColorStop(i / S, `rgba(${row[ix]},${row[ix + 1]},${row[ix + 2]},${(row[ix + 3] / 255) * 0.85})`);
+    }
+    ctx.fillStyle = gr; ctx.fillRect(g.x0, g.ys - g.ryS - 1, g.bw, g.ryS * 2 + 2);
+    // sky-light sheen on the surface
+    gr = ctx.createLinearGradient(0, g.ys - g.ryS, 0, g.ys + g.ryS);
+    gr.addColorStop(0, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gr; ctx.fillRect(g.x0, g.ys - g.ryS - 1, g.bw, g.ryS * 2 + 2);
+    // gentle ripples
+    ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 2; i++) {
+      const f = 0.45 + i * 0.28 + 0.02 * Math.sin(T * 0.3 + i);
+      ctx.beginPath(); ctx.ellipse(g.cx - g.rS * 0.1, g.ys, g.rS * f, g.ryS * f, 0, 0, 6.2832); ctx.stroke();
+    }
+    ctx.restore();
+    // meniscus line along the front
+    ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(g.cx, g.ys, g.rS, g.ryS, 0, 0.12, Math.PI - 0.12); ctx.stroke();
+  }
+
+  function drawGlassFront(T) {
+    const g = G;
+    // left glint (lamp side) and faint right glint
+    const gl = (x0, x1, a, w0) => {
+      ctx.beginPath();
+      const inset = g.wt + 5;
+      const yT = g.topY + g.rxT * g.k * 0.9, yB = g.baseY - g.h * 0.05;
+      const xa = (y) => g.cx + Math.sign(x0) * (g.rOut(y) - inset - w0);
+      ctx.moveTo(xa(yT), yT); ctx.lineTo(xa(yT) + Math.sign(x0) * w0, yT);
+      ctx.lineTo(xa(yB) + Math.sign(x0) * w0 * 0.6, yB); ctx.lineTo(xa(yB), yB);
+      ctx.closePath();
+      const gr = ctx.createLinearGradient(0, yT, 0, yB);
+      gr.addColorStop(0, `rgba(255,255,255,0)`); gr.addColorStop(0.12, `rgba(255,248,235,${a})`);
+      gr.addColorStop(0.7, `rgba(255,248,235,${a * 0.55})`); gr.addColorStop(1, 'rgba(255,248,235,0)');
+      ctx.fillStyle = gr; ctx.fill();
+    };
+    gl(-1, 0, 0.34, 7);
+    gl(-1, 0, 0.16, 2.5);
+    gl(1, 0, 0.14, 3);
+    // outline
+    outerPath();
+    ctx.lineWidth = 1.4;
+    const gr = ctx.createLinearGradient(g.cx - g.rxT, 0, g.cx + g.rxT, 0);
+    gr.addColorStop(0, 'rgba(255,248,238,.62)'); gr.addColorStop(0.5, 'rgba(220,235,245,.30)'); gr.addColorStop(1, 'rgba(200,225,240,.34)');
+    ctx.strokeStyle = gr; ctx.stroke();
+    // rim
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = 'rgba(240,248,252,.50)';
+    ctx.beginPath(); ctx.ellipse(g.cx, g.topY, g.rxT, g.rxT * g.k, 0, 0, 6.2832); ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(240,248,252,.22)';
+    ctx.beginPath(); ctx.ellipse(g.cx, g.topY, g.rxT - g.wt, (g.rxT - g.wt) * g.k, 0, 0, 6.2832); ctx.stroke();
+    // warm lamp spark on the rim (left)
+    ctx.fillStyle = 'rgba(255,236,205,.55)';
+    ctx.beginPath(); ctx.ellipse(g.cx - g.rxT * 0.86, g.topY + g.rxT * g.k * 0.5, 7, 2.2, -0.5, 0, 6.2832); ctx.fill();
+    // base inner edge highlight
+    ctx.strokeStyle = 'rgba(235,245,250,.30)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(g.cx, g.baseY, g.rxB * 0.97, g.rxB * g.k * 0.97, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(235,245,250,.16)';
+    ctx.beginPath(); ctx.ellipse(g.cx, g.wb, g.rWb, g.ryB, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+  }
+
+  // teardrop whose round head is at (x,y) and tail points up
+  function teardrop(x, y, r, L, alpha) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - L);
+    ctx.bezierCurveTo(x + r * 0.15, y - L * 0.45, x + r, y - r * 0.9, x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI, false);
+    ctx.bezierCurveTo(x - r, y - r * 0.9, x - r * 0.15, y - L * 0.45, x, y - L);
+    ctx.closePath();
+    const gr = ctx.createRadialGradient(x - r * 0.3, y - r * 0.2, 0, x, y, r * 1.2);
+    gr.addColorStop(0, `rgba(44,50,110,${alpha})`); gr.addColorStop(0.6, `rgba(14,16,46,${alpha})`); gr.addColorStop(1, `rgba(6,7,22,${alpha})`);
+    ctx.fillStyle = gr; ctx.fill();
+    ctx.strokeStyle = `rgba(140,150,220,${alpha * 0.45})`; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.fillStyle = `rgba(255,255,255,${alpha * 0.65})`;
+    ctx.beginPath(); ctx.ellipse(x - r * 0.36, y - r * 0.28, r * 0.17, r * 0.3, 0.4, 0, 6.2832); ctx.fill();
+  }
+
+  function drawDrop(s) {
+    const g = G;
+    const r0 = H * 0.0085;
+    const yStart = Math.max(-r0 * 6, g.topY - g.h * 0.36);
+    if (s < IMPACT) {
+      const u = s / IMPACT;
+      const y = yStart + (g.ys - yStart) * u * u;
+      teardrop(g.cx, y, r0, r0 * (1.6 + 2.6 * u), 1);
+      return;
+    }
+    const e = s - IMPACT;
+    // underwater drop + trail
+    if (s < BLOB_AT + 0.6) {
+      const v = clamp(e / (BLOB_AT - IMPACT), 0, 1);
+      const ease = 1 - (1 - v) * (1 - v);
+      const y0c = (g.ryS * 1.15) / ink.cell + 0.05 * ink.gh;
+      const yEnd = g.y0 + y0c * ink.cell;
+      const yStartW = g.ys + g.ryS * 0.2;
+      const y = yStartW + (yEnd - yStartW) * ease;
+      const alpha = 1 - sstep(BLOB_AT - 0.1, BLOB_AT + 0.6, s);
+      const r = r0 * (1 - 0.35 * ease);
+      // trail
+      const tg = ctx.createLinearGradient(0, yStartW, 0, y);
+      tg.addColorStop(0, 'rgba(20,24,70,0)'); tg.addColorStop(1, `rgba(20,24,70,${0.5 * alpha})`);
+      ctx.fillStyle = tg;
+      ctx.fillRect(g.cx - r * 0.35, yStartW, r * 0.7, Math.max(0, y - yStartW));
+      ctx.save();
+      bodyPath(); ctx.clip();
+      teardrop(g.cx, y, r, r * (2.4 - 1.4 * ease), alpha);
+      ctx.restore();
+    }
+    // splash: ripples + crown + droplets
+    if (e < 1.5) {
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(g.cx, g.ys, g.rS, g.ryS, 0, 0, 6.2832); ctx.clip();
+      for (let j = 0; j < 3; j++) {
+        const p = clamp((e - j * 0.14) / 1.2, 0, 1);
+        if (p <= 0) continue;
+        const rr = g.rS * (0.05 + 0.62 * Math.sqrt(p));
+        ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - p) * (1 - p)})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(g.cx, g.ys, rr, rr * g.k, 0, 0, 6.2832); ctx.stroke();
+      }
+      ctx.restore();
+      const N = 11, hMax = H * 0.036;
+      for (let k = 0; k < N; k++) {
+        const a = k / N * 6.2832 + 0.3;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const rad = r0 * (0.8 + 2.4 * Math.min(e, 0.9));
+        const hh = Math.max(0, 3.4 * e - 4.4 * e * e) * hMax * (0.75 + 0.35 * ((k * 37) % 5) / 4);
+        if (hh <= 0.2) continue;
+        const bx = g.cx + ca * rad, by = g.ys + sa * rad * g.k;
+        const tx = g.cx + ca * rad * 1.35, ty = by - hh;
+        const al = clamp(1.1 - e / 0.85, 0, 1);
+        ctx.strokeStyle = `rgba(200,210,235,${0.75 * al})`; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.fillStyle = `rgba(150,160,210,${0.85 * al})`;
+        ctx.beginPath(); ctx.arc(tx, ty, 1.6 + (k % 3) * 0.4, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = `rgba(255,255,255,${0.7 * al})`;
+        ctx.beginPath(); ctx.arc(tx - 0.5, ty - 0.5, 0.6, 0, 6.2832); ctx.fill();
+      }
+      // central rising column of the crown
+      const ch = Math.max(0, 3.0 * e - 4.4 * e * e) * hMax * 1.1;
+      if (ch > 0.5) {
+        ctx.fillStyle = `rgba(30,34,84,${clamp(1.1 - e / 0.9, 0, 1) * 0.85})`;
+        ctx.beginPath(); ctx.ellipse(g.cx, g.ys - ch * 0.5, r0 * 0.55, ch * 0.5 + 1, 0, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = 'rgba(30,34,84,.85)';
+      }
+    }
+  }
+
+  // ---- readout -----------------------------------------------------------
+  let lastKey = '';
+  function updateReadout(d) {
+    const key = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate() + '-' + d.getHours() + '-' + d.getMinutes();
+    if (key === lastKey) return;
+    lastKey = key;
+    dayEl.textContent = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(d).toUpperCase();
+    dateEl.textContent = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(d).toUpperCase();
+    timeEl.textContent = (d.getHours() % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ampmEl.textContent = d.getHours() < 12 ? 'AM' : 'PM';
+  }
+
+  // ---- main loop ---------------------------------------------------------
+  let lastDrawn = -1e9;
+  window.__inkMs = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (ts - lastDrawn < 30) return;
+    lastDrawn = ts;
+    const t0 = performance.now();
+    const d = nowDate();
+    const secIntoHour = d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000;
+    const m = secIntoHour / 60;           // minutes (+ seconds) into the hour, 0..60
+    const tau = clamp(m / 60, 0, 1);      // diffusion time, fraction of the hour
+    const T = ts * 0.001;                 // slow convection clock (does not affect the time mapping)
+
+    updateReadout(d);
+    updateInk(tau, secIntoHour, T);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+    drawTableShadowAndCaustic(T);
+    drawGlassBackAndWater(T);
+    drawSurface(T);
+    drawGlassFront(T);
+    if (secIntoHour < DROP_T + 0.9) drawDrop(secIntoHour);
+    window.__inkMs = performance.now() - t0;
+  }
+
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

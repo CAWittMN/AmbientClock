@@ -1,6 +1,6 @@
 # Curated collections
 
-`retro-futurist/`: 9 clocks. `quiet-worlds/`: 6 clocks. `space-and-time/`: 13 clocks.
+`retro-futurist/`: 9 clocks. `quiet-worlds/`: 6 clocks. `space-and-time/`: 13 clocks. `slow-process-home/`: 6 clocks.
 
 Collection membership and aliases are deliberately controlled by `../bin/clock`, not auto-discovered.
 
@@ -24,3 +24,20 @@ Design language: sharper (little to no bloom), scientific, elegant and ephemeral
 | 12 | `half-life` | **Half-Life**: a lattice of atoms decaying at random, with a visible exponential curve | done |
 | 13 | `entropy` | **Entropy**: an ordered box of particles diffusing toward equilibrium, with the clock as the arrow of time | done |
 | 14 | `foucault` | **Foucault Pendulum**: precession matched to the Earth's rotation at your latitude | done |
+
+## Slow Process — Home
+
+Design language: warm, tactile and human-scale. Everyday objects doing something slowly, in a quiet room. Each scene is a Canvas 2D drawing whose state is a function of local time, so the process itself is the clock: the candle has burned as far as the time of day says, the ink has spread as far as the minute says. The digital time sits in the corner in the Quiet Worlds style, with no analog dial and no physics readouts. Nothing is stored between sessions, and `?t=<unix seconds>` freezes the state for screenshots. Pausing (`space`) holds only the motion (flame, smoke, drips), never the time.
+
+| # | ID | Scene | Status |
+| --- | --- | --- | --- |
+| 01 | `candle` | **Candle — Twelve Hours**: a pillar candle that burns down over twelve hours, read against twelve hour ticks on its side | done |
+| 02 | `incense` | **Incense — The Hour**: a stick that burns for exactly one hour, its burnt length the minute of the hour | done |
+| 03 | `ink-water` | **Ink in Water — The Hour**: a drop released at :00 that diffuses until the water is evenly tinted by :59 | done |
+| 04 | `tea-cooling` | **Tea Cooling — The Hour**: a cup poured at 85 °C each hour, cooling by Newton's law, with the temperature shown | done |
+| 05 | `melting-ice` | **Melting Ice — Two Hours**: a cube placed at each even hour that melts over two hours into a growing puddle | done |
+| 06 | `sand-glass` | **Sand Glass — The Hour**: an hourglass whose sand split is the minute of the hour, turned at each :00 | done |
+
+### Next: Slow Process — Nature
+
+The second collection in this line keeps the same rule (a slow natural process whose state is the time of day) but moves outdoors. Planned scenes: snow or rain accumulating on a surface, leaf colour changing through the seasons, and rock eroding under wind. It will be built after Home is reviewed.

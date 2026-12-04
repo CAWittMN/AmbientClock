@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tea Cooling Clock</title>
+<style>
+:root {
+  --fg: #f4f5f7; --muted: #b9c0cb; --accent: #efb998; --glow: rgba(240,190,155,.20);
+  --bg1: #3a2617; --bg2: #1f130c; --bg3: #080503;
+}
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; color:var(--fg); }
+#scene { position:relative; width:100%; height:100%; overflow:hidden; background: radial-gradient(ellipse at 40% 40%, var(--bg1), var(--bg2) 55%, var(--bg3) 100%); isolation:isolate; }
+canvas.bg { position:absolute; inset:0; width:100%; height:100%; }
+.vignette { position:absolute; inset:0; background: radial-gradient(circle at 50% 55%, transparent 42%, rgba(0,0,0,.14) 72%, rgba(0,0,0,.48) 100%); pointer-events:none; }
+.clock-wrap { position:absolute; left:min(4.2vw, 72px); bottom:min(5.5vh, 52px); display:flex; flex-direction:column; align-items:flex-start; gap:min(1.2vh, 11px); }
+.readout { text-align:left; white-space:nowrap; font-variant-numeric: tabular-nums; text-shadow:0 0 14px rgba(0,0,0,.55), 0 0 12px color-mix(in oklab, var(--glow) 60%, transparent); display:flex; flex-direction:column; align-items:flex-start; gap:min(1.2vh, 10px); }
+.day { font-size: clamp(11px, 1.1vw, 14px); letter-spacing:.45em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 8%); }
+.rule { width:min(22vw, 200px); height:1px; background:linear-gradient(90deg, color-mix(in oklab, var(--accent) 78%, white 12%), transparent); opacity:.65; box-shadow:0 0 12px color-mix(in oklab, var(--glow) 50%, transparent); }
+.date { font-size: clamp(12px, 1.2vw, 16px); letter-spacing:.16em; text-transform:uppercase; color: var(--muted); opacity:.95; }
+.time { display:inline-flex; align-items:flex-end; position:relative; font-size: clamp(36px, 5.4vw, 78px); font-weight:260; letter-spacing:.06em; color: color-mix(in oklab, var(--fg) 95%, white 5%); text-shadow:0 0 16px color-mix(in oklab, var(--glow) 72%, transparent); line-height:1; margin-top:.1em; }
+.time-num { display:inline-block; }
+.ampm { position:absolute; left:100%; bottom:.18em; transform:translateX(.38em); font-size:.34em; letter-spacing:.18em; color: var(--muted); }
+.temp { font-size: 11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.8; margin-top:.2em; }
+.label { position:absolute; bottom:min(3.2vh,24px); left:50%; transform:translateX(-50%); font-size:11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.6; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div id="scene">
+  <canvas id="bg" class="bg"></canvas>
+  <div class="vignette"></div>
+  <div class="clock-wrap">
+    <div class="readout">
+      <div class="day" id="day">THURSDAY</div>
+      <div class="rule"></div>
+      <div class="date" id="date">DECEMBER 3, 2026</div>
+      <div class="time"><span class="time-num" id="timeNum">4:10</span><span class="ampm" id="ampm">PM</span></div>
+      <div class="temp" id="temp">Tea 67 &deg;C</div>
+    </div>
+  </div>
+  <div class="label">Tea Cooling</div>
+</div>
+<script>
+(() => {
+  // ---- cooling model -------------------------------------------------------
+  const T_ROOM = 21, T_POUR = 85;
+  const K = Math.log(64 / 9) / 59;            // ~0.03325 /min  -> T(59 min) = 30 C
+  const tea = m => T_ROOM + (T_POUR - T_ROOM) * Math.exp(-K * m);
+  const FADE = 20;                             // seconds of crossfade at :00
+
+  // ---- params --------------------------------------------------------------
+  const qs = new URLSearchParams(location.search);
+  const frozen = qs.has('t') && isFinite(parseFloat(qs.get('t')));
+  const frozenMs = frozen ? parseFloat(qs.get('t')) * 1000 : 0;
+  const still = qs.has('still');
+
+  // ---- helpers -------------------------------------------------------------
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const hashSeed = n => { let x = (n | 0) * 2654435761 >>> 0; x ^= x >>> 13; x = Math.imul(x, 1274126177) >>> 0; return (x ^ (x >>> 16)) >>> 0; };
+
+  // ---- canvas --------------------------------------------------------------
+  const scene = document.getElementById('scene');
+  const canvas = document.getElementById('bg');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = 1, u = 1;
+  let layerA = null, layerB = null;
+  let G = {};   // geometry
+
+  function mk(wp, hp) { const c = document.createElement('canvas'); c.width = wp; c.height = hp; return c; }
+
+  // soft puff sprite for steam
+  const sprite = mk(96, 96);
+  (() => {
+    const c = sprite.getContext('2d');
+    const g = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0, 'rgba(255,244,232,1)');
+    g.addColorStop(.25, 'rgba(255,244,232,.62)');
+    g.addColorStop(.55, 'rgba(255,244,232,.2)');
+    g.addColorStop(1, 'rgba(255,244,232,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 96, 96);
+  })();
+
+  function geometry() {
+    u = Math.min(h, w * 0.62);
+    const e = 0.30;
+    const g = {};
+    g.cx = w * 0.5;
+    g.saucerY = h * 0.79;
+    g.srx = u * 0.285; g.sry = g.srx * e;
+    g.R = u * 0.168; g.ry = g.R * e;
+    g.rb = u * 0.095; g.rby = g.rb * e;
+    g.H = u * 0.285;
+    g.baseY = g.saucerY - u * 0.004;
+    g.rimY = g.baseY - g.H;
+    g.teaCy = g.rimY + g.ry * 0.18;
+    g.teaRx = g.R * 0.95; g.teaRy = g.ry * 0.88;
+    G = g;
+  }
+
+  function ell(c, x, y, rx, ry, rot) { c.beginPath(); c.ellipse(x, y, Math.max(rx, .1), Math.max(ry, .1), rot || 0, 0, Math.PI * 2); }
+
+  function blob(c, x, y, rx, ry, col, a0, rot) {
+    c.save(); c.translate(x, y); if (rot) c.rotate(rot); c.scale(1, ry / rx);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, rgba(col, a0)); g.addColorStop(.5, rgba(col, a0 * .45)); g.addColorStop(1, rgba(col, 0));
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill(); c.restore();
+  }
+
+  // ---- static layers -------------------------------------------------------
+  function drawRoomAndTable(c) {
+    const { cx, saucerY } = G;
+    const hz = h * 0.36;
+    // room / wall
+    let g = c.createLinearGradient(0, 0, 0, hz + h * 0.1);
+    g.addColorStop(0, '#120a06'); g.addColorStop(1, '#2a180e');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    blob(c, w * 0.20, h * 0.16, u * 0.9, u * 0.6, [255, 178, 105], 0.26);
+    blob(c, w * 0.86, h * 0.20, u * 0.6, u * 0.4, [200, 120, 70], 0.08);
+    // out-of-focus lamp bokeh
+    const r = rng(11);
+    for (let i = 0; i < 9; i++) {
+      const bx = w * (0.05 + r() * 0.9), by = h * (0.04 + r() * 0.26), br = u * (0.025 + r() * 0.05);
+      blob(c, bx, by, br, br, [255, 190, 120], 0.05 + r() * 0.07);
+    }
+    blob(c, w * 0.14, h * 0.13, u * 0.07, u * 0.07, [255, 205, 140], 0.20);
+
+    // wooden table
+    const tg = c.createLinearGradient(0, hz - h * 0.05, 0, h);
+    tg.addColorStop(0, 'rgba(34,20,11,0)');
+    tg.addColorStop(.14, 'rgba(46,27,15,1)');
+    tg.addColorStop(.55, 'rgba(40,23,13,1)');
+    tg.addColorStop(1, 'rgba(22,12,7,1)');
+    c.fillStyle = tg; c.fillRect(0, hz - h * 0.05, w, h - hz + h * 0.05);
+    // soft sheen along the far edge of the table
+    const eg = c.createLinearGradient(0, hz - h * 0.02, 0, hz + h * 0.06);
+    eg.addColorStop(0, 'rgba(255,180,110,0)'); eg.addColorStop(.35, 'rgba(255,180,110,.10)'); eg.addColorStop(1, 'rgba(255,180,110,0)');
+    c.fillStyle = eg; c.fillRect(0, hz - h * 0.02, w, h * 0.08);
+
+    // grain: long, wavy, mostly horizontal strokes, denser far away
+    const gr = rng(7);
+    c.lineCap = 'round';
+    for (let i = 0; i < 190; i++) {
+      const p = Math.pow(gr(), 1.35);
+      const y = hz + (h - hz) * p;
+      const sc = 0.45 + p * 1.2;
+      const x0 = -w * 0.1, x1 = w * 1.1;
+      const amp = (2 + gr() * 10) * sc, ph = gr() * 6.28, fr = 0.6 + gr() * 1.5;
+      c.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const x = lerp(x0, x1, k / 24);
+        const yy = y + Math.sin(ph + (k / 24) * fr * 6.28) * amp + Math.sin(k * 0.7 + ph * 2) * amp * 0.12;
+        k ? c.lineTo(x, yy) : c.moveTo(x, yy);
+      }
+      const dark = gr() < 0.58;
+      c.strokeStyle = dark ? `rgba(8,3,1,${0.10 + gr() * 0.16})` : `rgba(150,88,44,${0.04 + gr() * 0.07})`;
+      c.lineWidth = (0.5 + gr() * 1.8) * sc;
+      c.stroke();
+    }
+    // plank seams
+    for (const p of [0.22, 0.52, 0.82]) {
+      const y = hz + (h - hz) * Math.pow(p, 1.1);
+      const sg = c.createLinearGradient(0, y - 4, 0, y + 6);
+      sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(.4, 'rgba(0,0,0,.35)'); sg.addColorStop(.62, 'rgba(255,170,100,.05)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = sg; c.fillRect(0, y - 4, w, 10);
+    }
+    // pool of warm light on the table
+    blob(c, cx - u * 0.02, saucerY - u * 0.02, u * 1.05, u * 0.50, [255, 165, 90], 0.24);
+    blob(c, cx - u * 0.10, saucerY + u * 0.02, u * 0.50, u * 0.20, [255, 200, 140], 0.10);
+  }
+
+  function drawCupStatic(c) {
+    const { cx, saucerY, srx, sry, R, ry, rb, rby, H, baseY, rimY } = G;
+
+    // table shadow of saucer
+    blob(c, cx + u * 0.045, saucerY + u * 0.04, srx * 1.12, sry * 1.45, [0, 0, 0], 0.62);
+    blob(c, cx + u * 0.02, saucerY + u * 0.025, srx * 1.0, sry * 1.15, [0, 0, 0], 0.5);
+
+    // saucer: side, top, well
+    const sd = u * 0.013;
+    ell(c, cx, saucerY + sd, srx, sry);
+    let g = c.createLinearGradient(cx - srx, 0, cx + srx, 0);
+    g.addColorStop(0, '#cfc2ae'); g.addColorStop(.35, '#bfb19c'); g.addColorStop(1, '#6f6253');
+    c.fillStyle = g; c.fill();
+    ell(c, cx, saucerY, srx, sry);
+    g = c.createLinearGradient(cx - srx, 0, cx + srx, 0);
+    g.addColorStop(0, '#f7f0e4'); g.addColorStop(.4, '#efe5d5'); g.addColorStop(.8, '#cbbda8'); g.addColorStop(1, '#a29480');
+    c.fillStyle = g; c.fill();
+    // warm light glaze across the saucer
+    c.save(); ell(c, cx, saucerY, srx, sry); c.clip();
+    blob(c, cx - srx * 0.45, saucerY - sry * 0.2, srx * 0.6, sry * 0.9, [255, 214, 160], 0.30);
+    c.restore();
+    // inner well
+    ell(c, cx, saucerY + u * 0.002, srx * 0.62, sry * 0.60);
+    g = c.createLinearGradient(0, saucerY - sry * 0.6, 0, saucerY + sry * 0.6);
+    g.addColorStop(0, '#bcae99'); g.addColorStop(.5, '#dccfbb'); g.addColorStop(1, '#f1e8d8');
+    c.fillStyle = g; c.fill();
+    ell(c, cx, saucerY + u * 0.002, srx * 0.62, sry * 0.60);
+    c.strokeStyle = 'rgba(120,100,78,.28)'; c.lineWidth = 1; c.stroke();
+    // cup shadow on the saucer
+    c.save(); ell(c, cx, saucerY, srx * 0.98, sry * 0.98); c.clip();
+    blob(c, cx + u * 0.075, saucerY + u * 0.004, u * 0.19, u * 0.045, [40, 22, 10], 0.55);
+    blob(c, cx, saucerY + u * 0.002, u * 0.12, u * 0.03, [30, 16, 8], 0.5);
+    c.restore();
+
+    // spoon
+    const p0 = [cx - u * 0.205, saucerY + u * 0.031], p1 = [cx + u * 0.135, saucerY + u * 0.062];
+    const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    c.save();
+    c.shadowColor = 'rgba(20,10,4,.55)'; c.shadowBlur = u * 0.010; c.shadowOffsetX = u * 0.004; c.shadowOffsetY = u * 0.006;
+    c.lineCap = 'round';
+    let sg = c.createLinearGradient(0, p0[1] - u * 0.01, 0, p1[1] + u * 0.01);
+    sg.addColorStop(0, '#f0ece6'); sg.addColorStop(.5, '#b9b4ad'); sg.addColorStop(1, '#79746d');
+    c.strokeStyle = sg; c.lineWidth = u * 0.0075;
+    c.beginPath(); c.moveTo(p0[0] + u * 0.02, p0[1] + u * 0.0017); c.lineTo(p1[0], p1[1]); c.stroke();
+    c.lineWidth = u * 0.011;
+    c.beginPath(); c.moveTo(p1[0] - u * 0.04, p1[1] - u * 0.003); c.lineTo(p1[0], p1[1]); c.stroke();
+    ell(c, p0[0], p0[1], u * 0.032, u * 0.0135, ang);
+    sg = c.createRadialGradient(p0[0] - u * 0.01, p0[1] - u * 0.004, 0, p0[0], p0[1], u * 0.034);
+    sg.addColorStop(0, '#f6f2ec'); sg.addColorStop(.7, '#bdb8b0'); sg.addColorStop(1, '#8a857e');
+    c.fillStyle = sg; c.fill();
+    c.restore();
+    ell(c, p0[0] + u * 0.002, p0[1] + u * 0.001, u * 0.022, u * 0.0085, ang);
+    c.fillStyle = 'rgba(90,84,76,.45)'; c.fill();
+    c.strokeStyle = 'rgba(255,248,236,.55)'; c.lineWidth = u * 0.0013;
+    c.beginPath(); c.moveTo(p0[0] + u * 0.03, p0[1] + u * 0.002); c.lineTo(p1[0] - u * 0.01, p1[1] - u * 0.003); c.stroke();
+
+    // handle (behind body)
+    const hx0 = cx + R * 0.98, hy0 = rimY + H * 0.17, hx1 = cx + rb * 1.35, hy1 = rimY + H * 0.64;
+    const handle = () => { c.beginPath(); c.moveTo(hx0, hy0); c.bezierCurveTo(cx + R * 1.78, hy0 - H * 0.04, cx + R * 1.80, hy1 + H * 0.06, hx1, hy1); };
+    c.save(); c.lineCap = 'round';
+    c.shadowColor = 'rgba(15,8,3,.5)'; c.shadowBlur = u * 0.012; c.shadowOffsetX = u * 0.008; c.shadowOffsetY = u * 0.008;
+    g = c.createLinearGradient(cx + R, 0, cx + R * 1.8, 0);
+    g.addColorStop(0, '#b6a893'); g.addColorStop(.5, '#cdbfa9'); g.addColorStop(1, '#8c7e6b');
+    handle(); c.strokeStyle = g; c.lineWidth = u * 0.029; c.stroke();
+    c.restore();
+    c.save(); c.translate(-u * 0.003, -u * 0.003); c.lineCap = 'round';
+    handle(); c.strokeStyle = 'rgba(255,240,215,.38)'; c.lineWidth = u * 0.008; c.stroke();
+    c.restore();
+
+    // cup body
+    const body = () => {
+      c.beginPath();
+      c.moveTo(cx - R, rimY);
+      c.bezierCurveTo(cx - R * 1.01, rimY + H * 0.42, cx - rb * 1.7, baseY - H * 0.10, cx - rb, baseY);
+      c.ellipse(cx, baseY, rb, rby, 0, Math.PI, 0, true);
+      c.bezierCurveTo(cx + rb * 1.7, baseY - H * 0.10, cx + R * 1.01, rimY + H * 0.42, cx + R, rimY);
+      c.closePath();
+    };
+    c.save(); body();
+    g = c.createLinearGradient(cx - R, 0, cx + R, 0);
+    g.addColorStop(0, '#f2eadc'); g.addColorStop(.2, '#fbf5ea'); g.addColorStop(.5, '#e8decd'); g.addColorStop(.8, '#bdae98'); g.addColorStop(1, '#8a7b69');
+    c.fillStyle = g; c.fill(); c.clip();
+    g = c.createLinearGradient(0, rimY, 0, baseY + rby);
+    g.addColorStop(0, 'rgba(60,38,20,0)'); g.addColorStop(.6, 'rgba(60,38,20,.10)'); g.addColorStop(1, 'rgba(50,30,15,.38)');
+    c.fillStyle = g; c.fillRect(cx - R * 1.2, rimY, R * 2.4, H + rby * 2);
+    // warm lamp sheen + specular stripe
+    blob(c, cx - R * 0.55, rimY + H * 0.35, R * 0.7, H * 0.55, [255, 210, 150], 0.22);
+    blob(c, cx - R * 0.60, rimY + H * 0.36, R * 0.11, H * 0.30, [255, 255, 255], 0.62);
+    blob(c, cx - R * 0.60, rimY + H * 0.36, R * 0.05, H * 0.22, [255, 255, 255], 0.35);
+    // bounce of warm table light along the bottom
+    blob(c, cx, baseY - H * 0.03, R * 0.9, H * 0.18, [239, 185, 152], 0.16);
+    c.restore();
+    // foot ring contact
+    c.save(); ell(c, cx, baseY + u * 0.001, rb * 1.02, rby * 1.02); c.clip();
+    c.beginPath(); c.rect(cx - rb * 1.2, baseY, rb * 2.4, rby * 2); c.clip();
+    c.strokeStyle = 'rgba(70,50,32,.35)'; c.lineWidth = 1.2;
+    ell(c, cx, baseY, rb, rby); c.stroke();
+    c.restore();
+
+    // inside of cup (back wall visible above the tea)
+    ell(c, cx, rimY, R, ry);
+    g = c.createLinearGradient(0, rimY - ry, 0, rimY + ry);
+    g.addColorStop(0, '#f1e8d9'); g.addColorStop(.55, '#cdbfa9'); g.addColorStop(1, '#8e7e6a');
+    c.fillStyle = g; c.fill();
+    c.save(); ell(c, cx, rimY, R, ry); c.clip();
+    blob(c, cx - R * 0.35, rimY - ry * 0.6, R * 0.6, ry * 0.7, [255, 215, 160], 0.25);
+    blob(c, cx + R * 0.7, rimY, R * 0.5, ry, [60, 40, 22], 0.3);
+    c.restore();
+  }
+
+  function drawRimOverlay(c) {
+    const { cx, R, ry, rimY } = G;
+    // rim lip
+    ell(c, cx, rimY, R, ry);
+    let g = c.createLinearGradient(cx - R, 0, cx + R, 0);
+    g.addColorStop(0, 'rgba(255,252,244,.98)'); g.addColorStop(.5, 'rgba(246,238,224,.95)'); g.addColorStop(1, 'rgba(180,164,142,.95)');
+    c.strokeStyle = g; c.lineWidth = u * 0.0085; c.stroke();
+    ell(c, cx, rimY, R * 0.985, ry * 0.97);
+    c.strokeStyle = 'rgba(110,90,66,.28)'; c.lineWidth = Math.max(1, u * 0.0012); c.stroke();
+    // lamp glint on the front-left of the rim
+    c.save(); ell(c, cx, rimY, R, ry); c.lineWidth = u * 0.006; c.setLineDash([]);
+    const gl = c.createLinearGradient(cx - R, 0, cx - R * 0.2, 0);
+    gl.addColorStop(0, 'rgba(255,255,255,0)'); gl.addColorStop(.5, 'rgba(255,255,255,.7)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    c.beginPath(); c.ellipse(cx, rimY, R, ry, 0, Math.PI * 0.55, Math.PI * 0.95); c.strokeStyle = gl; c.stroke();
+    c.restore();
+  }
+
+  function build() {
+    layerA = mk(Math.ceil(w * dpr), Math.ceil(h * dpr));
+    layerB = mk(Math.ceil(w * dpr), Math.ceil(h * dpr));
+    const a = layerA.getContext('2d'); a.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const b = layerB.getContext('2d'); b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawRoomAndTable(a);
+    drawCupStatic(a);
+    drawRimOverlay(b);
+  }
+
+  function resize() {
+    const r = scene.getBoundingClientRect();
+    w = r.width || innerWidth; h = r.height || innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.ceil(w * dpr); canvas.height = Math.ceil(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    geometry(); build();
+    lastDrawn = -1e9;
+  }
+  window.addEventListener('resize', resize);
+
+  // ---- dynamic: tea surface -----------------------------------------------
+  const HOT = [208, 128, 50], COOL = [74, 43, 24];
+  function drawTea(Tv, t) {
+    const { cx, rimY, ry, R, teaCy, teaRx, teaRy } = G;
+    const f = clamp((Tv - T_ROOM) / (T_POUR - T_ROOM), 0, 1);
+    const col = mix3(COOL, HOT, Math.pow(f, 0.85));
+    const deep = [col[0] * 0.62, col[1] * 0.58, col[2] * 0.55];
+    const shallow = [Math.min(255, col[0] * 1.18 + 8), Math.min(255, col[1] * 1.15 + 6), Math.min(255, col[2] * 1.1 + 4)];
+    ctx.save();
+    ell(ctx, cx, rimY, R * 0.974, ry * 0.94); ctx.clip();
+    ctx.translate(cx, teaCy); ctx.scale(teaRx, teaRy);
+    let g = ctx.createRadialGradient(0.05, -0.1, 0, 0, 0, 1.02);
+    g.addColorStop(0, rgba(deep, 1)); g.addColorStop(.6, rgba(col, 1)); g.addColorStop(1, rgba(shallow, 1));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1.02, 0, Math.PI * 2); ctx.fill();
+    // meniscus: lighter along the back edge
+    g = ctx.createLinearGradient(0, -1, 0, 0.5);
+    g.addColorStop(0, 'rgba(255,224,170,.34)'); g.addColorStop(.3, 'rgba(255,224,170,.06)'); g.addColorStop(1, 'rgba(255,224,170,0)');
+    ctx.strokeStyle = g; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.arc(0, 0, 0.965, 0, Math.PI * 2); ctx.stroke();
+    // front edge falls into the cup's shadow
+    g = ctx.createLinearGradient(0, 0.2, 0, 1.05);
+    g.addColorStop(0, 'rgba(25,12,5,0)'); g.addColorStop(1, 'rgba(25,12,5,.34)');
+    ctx.fillStyle = g; ctx.fillRect(-1.1, 0.2, 2.2, 0.9);
+
+    // warm lamp reflection (soft, wobbling a little with the ripple)
+    const amp = 0.35 + 0.65 * f;
+    const wob = Math.sin(t * 0.7) * 0.03 + Math.sin(t * 1.9 + 1) * 0.012 * amp;
+    ctx.save(); ctx.translate(-0.40 + wob, -0.30);
+    ctx.scale(1, 0.55);
+    g = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.62);
+    g.addColorStop(0, 'rgba(255,214,150,.42)'); g.addColorStop(.45, 'rgba(255,200,130,.16)'); g.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 0.62, 0, Math.PI * 2); ctx.fill();
+    g = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.2);
+    g.addColorStop(0, 'rgba(255,240,205,.5)'); g.addColorStop(1, 'rgba(255,230,180,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // reflected streaks that wobble with the ripple
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      const yy = -0.52 + i * 0.1 + Math.sin(t * 0.8 + i * 1.7) * 0.015 * (0.5 + amp);
+      const xx = -0.5 + Math.sin(t * 0.5 + i) * 0.03 * amp;
+      ctx.strokeStyle = `rgba(255,222,170,${0.06 + 0.05 * amp})`;
+      ctx.lineWidth = 0.015;
+      ctx.beginPath(); ctx.moveTo(xx - 0.2, yy); ctx.quadraticCurveTo(xx, yy + Math.sin(t * 1.3 + i * 2) * 0.03 * amp, xx + 0.22, yy); ctx.stroke();
+    }
+    // ripples: gentle rings that drift out from a slowly wandering point
+    const ox = Math.sin(t * 0.11) * 0.18, oy = Math.cos(t * 0.083) * 0.12;
+    for (let i = 0; i < 3; i++) {
+      const p = (t * (0.035 + 0.02 * f) + i / 3) % 1;
+      const rr = 0.05 + p * 0.95;
+      const a = (0.05 + 0.20 * amp) * Math.pow(1 - p, 1.5) * smooth(0, 0.12, p);
+      ctx.strokeStyle = `rgba(255,226,175,${a})`; ctx.lineWidth = 0.022;
+      ctx.beginPath(); ctx.ellipse(ox, oy, rr, rr * 0.96, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(20,8,2,${a * 0.9})`; ctx.lineWidth = 0.02;
+      ctx.beginPath(); ctx.ellipse(ox, oy + 0.015, rr * 1.04, rr, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    // faint surface shimmer when hot
+    ctx.fillStyle = `rgba(255,230,190,${0.03 * f})`;
+    ctx.beginPath(); ctx.ellipse(0.15 + Math.sin(t * 0.3) * 0.1, 0.1, 0.6, 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---- dynamic: steam ------------------------------------------------------
+  function drawSteam(seed, inten, alpha, t) {
+    if (inten < 0.004 || alpha < 0.004) return;
+    const { cx, teaCy, teaRx } = G;
+    const r = rng(seed);
+    const Hs = u * 0.44 * (0.5 + 0.5 * inten);
+    const wisps = 5, N = 40;
+    const gust = Math.sin(t * 0.045 + seed * 0.001) * 0.03 + Math.sin(t * 0.021 + seed) * 0.02;
+    const I = Math.pow(inten, 1.4);
+    for (let wi = 0; wi < wisps; wi++) {
+      const ox = (r() * 2 - 1) * teaRx * 0.55;
+      const ph1 = r() * 6.283, ph2 = r() * 6.283, ph3 = r() * 6.283, ph4 = r() * 6.283;
+      const speed = 0.050 + r() * 0.035;
+      const ws = 0.8 + r() * 0.55;
+      const off = r();
+      for (let i = 0; i < N; i++) {
+        const s = ((i / N) + off + t * speed) % 1;
+        const env = smooth(0, 0.10, s) * Math.pow(1 - s, 1.5);
+        const sway = (Math.sin(s * 4.3 - t * 0.55 + ph1) * 0.034
+                    + Math.sin(s * 9.7 - t * 0.93 + ph2) * 0.014
+                    + Math.sin(s * 18.0 - t * 1.55 + ph3) * 0.005
+                    + Math.sin(t * 0.17 + ph4) * 0.012) * u * (0.3 + s * 2.0);
+        const x = cx + ox * (1 - s * 0.4) + sway + gust * u * s * s * 1.6;
+        const y = teaCy - s * Hs;
+        const rad = u * (0.026 + s * 0.100 * ws);
+        const a = alpha * I * env * 0.19;
+        ctx.globalAlpha = Math.min(a, 1);
+        ctx.drawImage(sprite, x - rad, y - rad * 0.85, rad * 2, rad * 1.7);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---- readout -------------------------------------------------------------
+  const dayEl = document.getElementById('day'), dateEl = document.getElementById('date');
+  const timeNumEl = document.getElementById('timeNum'), ampmEl = document.getElementById('ampm'), tempEl = document.getElementById('temp');
+  const fDay = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
+  const fDate = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  let lastKey = '';
+  function readout(d, Tv) {
+    const hr = d.getHours(), mn = d.getMinutes();
+    const key = d.getDate() + ':' + hr + ':' + mn + ':' + Math.round(Tv);
+    if (key === lastKey) return; lastKey = key;
+    dayEl.textContent = fDay.format(d).toUpperCase();
+    dateEl.textContent = fDate.format(d).toUpperCase();
+    timeNumEl.textContent = `${hr % 12 || 12}:${String(mn).padStart(2, '0')}`;
+    ampmEl.textContent = hr < 12 ? 'AM' : 'PM';
+    tempEl.textContent = `Tea ${Math.round(Tv)} \u00B0C`;
+  }
+
+  // ---- frame ---------------------------------------------------------------
+  let lastDrawn = -1e9;
+  const STEP = 1000 / 30 - 2;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (!w) return;
+    if (ts - lastDrawn < (still ? 1000 : STEP)) return;
+    lastDrawn = ts;
+
+    const nowMs = frozen ? frozenMs : Date.now();
+    const d = new Date(nowMs);
+    const secInHour = d.getMinutes() * 60 + d.getSeconds() + (frozen ? 0 : d.getMilliseconds() / 1000);
+    const m = secInHour / 60;                          // minutes into the hour
+    const hourIdx = Math.floor(nowMs / 3600000 - d.getTimezoneOffset() / 60);
+
+    // visual state (crossfade between previous cup and fresh pour over FADE seconds)
+    let Tv = tea(m), wNew = 1;
+    if (secInHour < FADE) {
+      wNew = smooth(0, 1, secInHour / FADE);
+      Tv = lerp(tea(60), tea(m), wNew);
+    }
+    readout(d, Tv);
+
+    const t = still ? 40 : ts * 0.001;               // steam clock: performance time only
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(layerA, 0, 0, w, h);
+    drawTea(Tv, t);
+    ctx.drawImage(layerB, 0, 0, w, h);
+
+    // faint warm halo that breathes very slightly
+    const { cx, rimY } = G;
+    blob(ctx, cx - u * 0.04, rimY - u * 0.14, u * 0.5, u * 0.42, [255, 190, 125], 0.075 + 0.012 * Math.sin(t * 0.5));
+
+    const iNew = clamp((tea(m) - T_ROOM) / (T_POUR - T_ROOM), 0, 1);
+    if (secInHour < FADE) {
+      const iOld = clamp((tea(60) - T_ROOM) / (T_POUR - T_ROOM), 0, 1);
+      drawSteam(hashSeed(hourIdx - 1), iOld, 1 - wNew, t);
+      drawSteam(hashSeed(hourIdx), iNew, wNew, t);
+    } else {
+      drawSteam(hashSeed(hourIdx), iNew, 1, t);
+    }
+  }
+
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

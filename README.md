@@ -1,6 +1,6 @@
 # AmbientClock
 
-**28 animated HTML wallpaper clocks, organized into three curated collections, with a simple macOS CLI.**
+**34 animated HTML wallpaper clocks, organized into four curated collections, with a simple macOS CLI.**
 
 Designed for [Plash](https://sindresorhus.com/plash) and a multi-monitor Mac setup. Each design runs directly from a local HTML file (no web server required). The CLI changes the root-level `index.html` and tells Plash to reload it.
 
@@ -36,9 +36,10 @@ If you already have Plash pointed at this same root directory, no Plash configur
 | `clock use gravity-clocks` | Activate Gravity’s Clocks, clocks falling into a black hole (alias `gps`) |
 | `clock use constant-light` | Activate Constant Light, light passing you at c however fast you move (alias `relativity`) |
 | `clock use quasar` | Activate the Quasar, an active galactic nucleus you can turn to view from any side (alias `blazar`) |
+| `clock use candle` | Activate Candle, a wax candle that burns down over twelve hours (Slow Process — Home) |
 | `clock use bioshock` | Alias for Metropolis Abyssal |
 | `clock use fallout` | Alias for Chronotron Atomic Wasteland |
-| `clock list` | List all 28 designs grouped into collections |
+| `clock list` | List all 34 designs grouped into collections |
 | `clock current` | Identify the current root wallpaper |
 | `clock reload` | Ask Plash to reload its current wallpaper |
 | `clock update` | Fast-forward `main` and put your current wallpaper back |
@@ -91,6 +92,19 @@ Sharper, scientific, more ephemeral: physics, cosmology and change, in the spiri
 | `entropy` | [Entropy — The Arrow of Time](collections/space-and-time/13-Entropy/index.html) |
 | `foucault` | [Foucault Pendulum — Earth Turns](collections/space-and-time/14-Foucault-Pendulum/index.html) |
 | `gravitational-waves` | [Inspiral — Gravitational Waves](collections/space-and-time/10-Gravitational-Waves/index.html) |
+
+**Slow Process — Home** (6)
+
+Everyday processes that run slowly enough to read as a clock: the state of the candle, the stick, the ink, the tea, the ice or the sand *is* the time of day. Each is a Canvas 2D drawing with a digital readout and no analog dial. See [Slow Process — Home](#slow-process--home-how-they-work) below.
+
+| ID | Clock |
+| --- | --- |
+| `candle` | [Candle — Twelve Hours](collections/slow-process-home/01-Candle/index.html) |
+| `incense` | [Incense — The Hour](collections/slow-process-home/02-Incense/index.html) |
+| `ink-water` | [Ink in Water — The Hour](collections/slow-process-home/03-Ink-In-Water/index.html) |
+| `tea-cooling` | [Tea Cooling — The Hour](collections/slow-process-home/04-Tea-Cooling/index.html) |
+| `melting-ice` | [Melting Ice — Two Hours](collections/slow-process-home/05-Melting-Ice/index.html) |
+| `sand-glass` | [Sand Glass — The Hour](collections/slow-process-home/06-Sand-Glass/index.html) |
 
 ### Stellar Cycle (supernova): timing and dev controls
 
@@ -215,6 +229,17 @@ For every pixel a ray is marched through a disk, a dusty torus, two jets with kn
 - The graph is the gravitational-wave frequency, `Ω / π`, on a log scale, rising from 12 Hz to 73 Hz at merger. The panel gives the separation, the time to merger in real seconds, and the slowdown.
 - In a browser: `?t=<unix seconds>` freezes one moment, `?dev` shows a debug overlay. Keys: `space` pause, `r` back to real time, `d` toggle the overlay.
 
+### Slow Process — Home: how they work
+
+Every scene in this collection is a slow, everyday process whose state is a function of local time. Nothing is stored; each frame is drawn from the clock. The digital time sits in the corner, and `?t=<unix seconds>` freezes the state for screenshots.
+
+- **Candle** (`candle`): a twelve-hour pillar candle. The wax burned so far is the fraction of the 12 hours that has passed since midnight or noon, read against twelve hour ticks on the side. At 12:00 and 00:00 a fresh candle fades in over the old one.
+- **Incense** (`incense`): a stick that burns for one hour. Its burnt length is the minute of the hour, with the ember at the tip and smoke rising from it. A new stick appears at each :00.
+- **Ink in Water** (`ink-water`): a drop of ink goes into a glass at each :00 and spreads by diffusion. The Gaussian blob widens with the minute of the hour until the water is evenly tinted by about :59.
+- **Tea Cooling** (`tea-cooling`): a fresh cup at 85 °C each hour cools towards room temperature by Newton's law, `T = Troom + (85 − Troom)·e^(−k·m)`, with `k` chosen so it reads about 30 °C at :59. The temperature is shown under the time and the steam thins as it cools.
+- **Melting Ice** (`melting-ice`): a cube is placed at each even hour and melts over two hours. Its remaining volume is `1 − p`, where `p` is the fraction of the two-hour block elapsed. The puddle on the plate grows as it melts, and the readout gives the time left in the block.
+- **Sand Glass** (`sand-glass`): an hourglass that runs for one hour. The split between the bulbs is the minute of the hour, and the glass turns over at each :00.
+
 ## Project structure
 
 ```text
@@ -246,7 +271,8 @@ AmbientClock/
         ├── 10-Gravitational-Waves/index.html
         ├── 12-Half-Life/index.html
         ├── 13-Entropy/index.html
-        └── 14-Foucault-Pendulum/index.html
+        ├── 14-Foucault-Pendulum/index.html
+        └── slow-process-home/     # Candle, Incense, Ink in Water, Tea Cooling, Melting Ice, Sand Glass
 ```
 
 **Git detail:** Root `index.html` is the tracked gallery. `clock use` overwrites it for Plash and marks that file with `git update-index --skip-worktree`, so the wallpaper does not show up as a local change. `bash install.sh` saves the committed gallery to `.backup/index.html` (untracked) and does not overwrite an existing wallpaper. `clock update` can run from any directory. It checks `origin/main` first. When there are new commits, it keeps only the clock id from `.clock-current`, puts the gallery back, fast-forwards, then runs the same copy as `clock use <id>` so a wallpaper updated in that pull is what gets installed, and reloads Plash. `.backup/index.html` is the gallery, not a saved wallpaper.
@@ -274,8 +300,8 @@ The source files under `collections/` are never modified. Your chosen background
 
 The `bin/clock` script is the **source of truth** for both menus and command names. To add a new design:
 
-1. Put its `index.html` under a named folder in `collections/retro-futurist/`, `collections/quiet-worlds/` or `collections/space-and-time/`.
-2. Add its identifier to `RETRO_IDS`, `QUIET_IDS` or `SPACE_IDS` in `bin/clock`.
+1. Put its `index.html` under a named folder in `collections/retro-futurist/`, `collections/quiet-worlds/`, `collections/space-and-time/` or `collections/slow-process-home/`.
+2. Add its identifier to `RETRO_IDS`, `QUIET_IDS`, `SPACE_IDS` or `HOME_IDS` in `bin/clock`.
 3. Add the matching folder path and label to the `clock_meta()` `case` statement.
 4. Add an alias to `canonical_id()` if desired, then update the README.
 5. Add it to `tests/smoke.sh`, and add a card plus a `thumbs/<id>.jpg` (800×450) to the gallery `index.html`.
@@ -290,7 +316,7 @@ If `~/Documents/AmbientClock` already exists, copy **the contents of this ZIP's 
 cp ~/Documents/AmbientClock/index.html ~/Desktop/ambient-clock-before-repo.html
 ```
 
-Then run `bash install.sh`. Avoid committing your old versioned ZIP archives to Git—this package already contains the final 28 designs.
+Then run `bash install.sh`. Avoid committing your old versioned ZIP archives to Git—this package already contains the final 34 designs.
 
 ## Troubleshooting
 
@@ -310,4 +336,4 @@ After changing the catalog or adding designs, run:
 bash tests/smoke.sh
 ```
 
-This uses a temporary directory, exercises all 28 selections plus the menu and an alias, and leaves your running wallpaper untouched. No Plash process or network connection is required.
+This uses a temporary directory, exercises all 34 selections plus the menus and aliases, and leaves your running wallpaper untouched. No Plash process or network connection is required.

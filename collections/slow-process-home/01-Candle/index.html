@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Candle — Twelve Hours</title>
+<style>
+:root {
+  --fg: #f4f5f7; --muted: #b9c0cb; --accent: #efb998;
+  --glow: rgba(240,170,110,.22); --bg1: #2a1c14; --bg2: #160f0b; --bg3: #060403;
+}
+* { box-sizing: border-box; }
+html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#000; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; color:var(--fg); }
+#scene { position:relative; width:100%; height:100%; overflow:hidden; background: radial-gradient(ellipse at 50% 35%, var(--bg1), var(--bg2) 52%, var(--bg3) 100%); isolation:isolate; }
+canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.vignette { position:absolute; inset:0; background: radial-gradient(circle at 50% 52%, transparent 40%, rgba(0,0,0,.12) 70%, rgba(0,0,0,.50) 100%); pointer-events:none; }
+.readout { position:absolute; left:min(5vw, 80px); bottom:min(6.5vh, 56px); text-align:left; white-space:nowrap; font-variant-numeric: tabular-nums; text-shadow:0 0 12px color-mix(in oklab, var(--glow) 60%, transparent); display:flex; flex-direction:column; align-items:flex-start; gap:min(1.1vh, 10px); }
+.day { font-size: clamp(11px, 1.1vw, 14px); letter-spacing:.45em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 8%); }
+.rule { width:min(20vw, 190px); height:1px; background:linear-gradient(90deg, color-mix(in oklab, var(--accent) 78%, white 12%), transparent); opacity:.6; box-shadow:0 0 12px color-mix(in oklab, var(--glow) 50%, transparent); }
+.date { font-size: clamp(12px, 1.2vw, 16px); letter-spacing:.16em; text-transform:uppercase; color: var(--muted); opacity:.95; }
+.time { display:inline-flex; align-items:flex-end; position:relative; font-size: clamp(30px, 4.5vw, 64px); font-weight:260; letter-spacing:.08em; color: color-mix(in oklab, var(--fg) 95%, white 5%); text-shadow:0 0 16px color-mix(in oklab, var(--glow) 72%, transparent); line-height:1; margin-top:.1em; }
+.ampm { margin-left:.5em; margin-bottom:.18em; font-size:.34em; letter-spacing:.18em; color: var(--muted); }
+.label { position:absolute; bottom:min(3.2vh,24px); left:50%; transform:translateX(-50%); font-size:11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.6; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div id="scene">
+  <canvas id="bg" class="bg"></canvas>
+  <div class="vignette"></div>
+  <div class="readout">
+    <div class="day" id="day">THURSDAY</div>
+    <div class="rule"></div>
+    <div class="date" id="date">DECEMBER 3, 2026</div>
+    <div class="time"><span id="timeNum">12:00</span><span class="ampm" id="ampm">AM</span></div>
+  </div>
+  <div class="label">Candle</div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const PERIOD = 43200;           // 12 hours
+  const FADE = 60;                // seconds, centred on the reset
+  const qs = new URLSearchParams(location.search);
+  const tRaw = qs.get('t');
+  const fixedT = (tRaw !== null && tRaw !== '' && isFinite(+tRaw)) ? +tRaw : null;
+  const still = qs.has('still');
+
+  const scene = document.getElementById('scene');
+  const canvas = document.getElementById('bg');
+  const ctx = canvas.getContext('2d');
+  const dayEl = document.getElementById('day'), dateEl = document.getElementById('date');
+  const timeEl = document.getElementById('timeNum'), ampmEl = document.getElementById('ampm');
+  const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+  // eased radial glow stops (avoids a visible edge on linear falloffs)
+  function glowGrad(g, r, gg, b, a) {
+    for (let i = 0; i <= 8; i++) { const x = i / 8; g.addColorStop(x, `rgba(${r},${gg},${b},${(a * Math.pow(1 - smooth(x), 1.6)).toFixed(4)})`); }
+    return g;
+  }
+  const rnd = (i, s) => {
+    let x = Math.imul((i | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((s * 7919 + 13) | 0, 0xc2b2ae35);
+    x ^= x >>> 15; x = Math.imul(x, 0x2c1b3c6d); x ^= x >>> 12; x = Math.imul(x, 0x297a2d39); x ^= x >>> 15;
+    return (x >>> 0) / 4294967296;
+  };
+
+  // ---------- layout ----------
+  let w = 0, h = 0, dpr = 1;
+  let H, W, rx, ry, cx, base, horizon, Hf, wickH;
+  let bgCanvas = null, motes = [];
+
+  function layout() {
+    H = h * 0.60;
+    W = Math.min(H * 0.20, w * 0.22);
+    rx = W / 2; ry = rx * 0.17; cx = w / 2;
+    base = h * 0.55 + H / 2;
+    horizon = h * 0.69;
+    Hf = W * 0.80;
+    wickH = Math.max(9, W * 0.12);
+  }
+
+  function buildBG() {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr));
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // wall
+    let gr = g.createLinearGradient(0, 0, 0, horizon);
+    gr.addColorStop(0, '#120c09'); gr.addColorStop(.6, '#1d130e'); gr.addColorStop(1, '#2a1b13');
+    g.fillStyle = gr; g.fillRect(0, 0, w, horizon + 1);
+    // wall grain (plaster)
+    for (let i = 0; i < 2600; i++) {
+      const x = rnd(i, 1) * w, y = rnd(i, 2) * horizon;
+      g.fillStyle = rnd(i, 3) < .5 ? 'rgba(255,220,190,.025)' : 'rgba(0,0,0,.05)';
+      g.fillRect(x, y, 1 + rnd(i, 4) * 2.5, 1 + rnd(i, 5) * 1.5);
+    }
+    // wooden table
+    gr = g.createLinearGradient(0, horizon, 0, h);
+    gr.addColorStop(0, '#42291a'); gr.addColorStop(.35, '#35210f'); gr.addColorStop(1, '#170d07');
+    g.fillStyle = gr; g.fillRect(0, horizon, w, h - horizon);
+    const planks = 6;
+    const ys = [];
+    for (let i = 0; i <= planks; i++) ys.push(horizon + (h - horizon) * Math.pow(i / planks, 1.55));
+    for (let p = 0; p < planks; p++) {
+      const y0 = ys[p], y1 = ys[p + 1], ph = y1 - y0;
+      g.fillStyle = `rgba(${rnd(p, 7) < .5 ? '255,200,150' : '0,0,0'},${0.02 + rnd(p, 8) * 0.04})`;
+      g.fillRect(0, y0, w, ph);
+      const lines = Math.max(6, Math.round(ph / 5));
+      for (let l = 0; l < lines; l++) {
+        const yy = y0 + (l + rnd(p * 50 + l, 9)) / lines * ph;
+        const amp = 1 + rnd(p * 50 + l, 10) * 2.5, fr = .004 + rnd(p * 50 + l, 11) * .006, ph0 = rnd(p * 50 + l, 12) * 6.28;
+        g.beginPath();
+        for (let x = 0; x <= w; x += 20) { const y = yy + Math.sin(x * fr + ph0) * amp; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.strokeStyle = rnd(p * 50 + l, 13) < .6 ? `rgba(15,6,2,${.10 + rnd(p * 50 + l, 14) * .16})` : `rgba(255,205,150,${.025 + rnd(p * 50 + l, 15) * .04})`;
+        g.lineWidth = .6 + rnd(p * 50 + l, 16) * 1.2; g.stroke();
+      }
+      // plank joint
+      const jx = rnd(p, 20) * w;
+      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(jx, y0, 1.5, ph);
+      // seam
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, y1 - 1, w, 1.6);
+      g.fillStyle = 'rgba(255,200,150,.05)'; g.fillRect(0, y1 + .6, w, 1);
+    }
+    // back edge of the table
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, horizon - 2, w, 2);
+    g.fillStyle = 'rgba(255,200,150,.10)'; g.fillRect(0, horizon, w, 1.2);
+    // dish / saucer under the candle
+    const prx = rx * 1.9, pry = prx * 0.17, T = Math.max(4, W * 0.05);
+    gr = g.createRadialGradient(cx, base + T + 3, 0, cx, base + T + 3, prx * 1.25);
+    gr.addColorStop(0, 'rgba(0,0,0,.62)'); gr.addColorStop(.7, 'rgba(0,0,0,.22)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.save(); g.translate(0, base + T + 3); g.scale(1, pry / prx * 1.15); g.translate(0, -(base + T + 3));
+    g.fillStyle = gr; g.fillRect(cx - prx * 1.4, base + T + 3 - prx * 1.4, prx * 2.8, prx * 2.8); g.restore();
+    g.fillStyle = '#2c1f16';
+    g.beginPath(); g.ellipse(cx, base + T, prx, pry, 0, 0, Math.PI * 2); g.fill();
+    g.fillRect(cx - prx, base, prx * 2, T);
+    gr = g.createLinearGradient(cx - prx, 0, cx + prx, 0);
+    gr.addColorStop(0, '#1a110b'); gr.addColorStop(.4, '#4a3524'); gr.addColorStop(.7, '#3a2a1c'); gr.addColorStop(1, '#16100a');
+    g.fillStyle = gr; g.fillRect(cx - prx, base, prx * 2, T);
+    g.beginPath(); g.ellipse(cx, base + T, prx, pry, 0, 0, Math.PI); g.fillStyle = gr; g.fill();
+    g.beginPath(); g.ellipse(cx, base, prx, pry, 0, 0, Math.PI * 2);
+    const tg = g.createRadialGradient(cx, base, 0, cx, base, prx);
+    tg.addColorStop(0, '#6a4e3a'); tg.addColorStop(.7, '#52392a'); tg.addColorStop(1, '#3a281c');
+    g.fillStyle = tg; g.fill();
+    g.strokeStyle = 'rgba(255,215,170,.22)'; g.lineWidth = 1.3; g.stroke();
+    g.beginPath(); g.ellipse(cx, base + pry * .12, prx * .8, pry * .78, 0, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(20,10,5,.25)'; g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 1; g.stroke();
+    bgCanvas = c;
+  }
+
+  function resize() {
+    const r = scene.getBoundingClientRect();
+    w = Math.max(1, r.width); h = Math.max(1, r.height);
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    layout(); buildBG();
+    motes = [...Array(28)].map((_, i) => ({
+      x: (rnd(i, 31) - .5) * W * 5, y: rnd(i, 32), s: .6 + rnd(i, 33) * 1.4, p: rnd(i, 34) * 6.28, v: 3 + rnd(i, 35) * 5
+    }));
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- time ----------
+  function clockDate() { return fixedT !== null ? new Date(fixedT * 1000) : new Date(); }
+  let lastText = '';
+  function updateReadout(d) {
+    const day = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(d).toUpperCase();
+    const date = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(d).toUpperCase();
+    const hh = d.getHours() % 12 || 12, mm = String(d.getMinutes()).padStart(2, '0');
+    const key = day + date + hh + mm + (d.getHours() < 12);
+    if (key === lastText) return; lastText = key;
+    dayEl.textContent = day; dateEl.textContent = date;
+    timeEl.textContent = hh + ':' + mm; ampmEl.textContent = d.getHours() < 12 ? 'AM' : 'PM';
+  }
+
+  // candles to draw: [{tau, alpha}] — tau = seconds burned in this candle's life
+  function candlesFor(sod) {
+    const tau = sod % PERIOD;
+    const d = tau < PERIOD / 2 ? tau : tau - PERIOD;   // signed seconds from the nearest reset
+    if (Math.abs(d) >= FADE / 2) return [{ tau, alpha: 1 }];
+    const k = smooth((d + FADE / 2) / FADE);
+    return [
+      { tau: d < 0 ? PERIOD + d : PERIOD, alpha: 1 - k },
+      { tau: Math.max(d, 0), alpha: k }
+    ];
+  }
+
+  // ---------- flame ----------
+  function flicker(t) {
+    const f1 = .5 * Math.sin(t * 7.3 + 1.1) + .3 * Math.sin(t * 11.7 + 2.3) + .2 * Math.sin(t * 17.9 + .4);
+    const f2 = .5 * Math.sin(t * 5.1 + .7) + .3 * Math.sin(t * 9.3 + 3.1) + .2 * Math.sin(t * 14.1 + 1.9);
+    const gust = Math.pow(Math.max(0, Math.sin(t * .31) * Math.sin(t * .173 + 1.3)), 2);
+    return {
+      h: 1 + .06 * f1 - .06 * gust,
+      lean: (Math.sin(t * 1.9) * .5 + Math.sin(t * 3.1 + 1) * .3 + f2 * .25) * .07 + gust * Math.sin(t * 2.3) * .25,
+      wl: 1 + .10 * f2, wr: 1 - .10 * f2,
+      I: .9 + .08 * f1 + .03 * Math.sin(t * 23.3) - .06 * gust
+    };
+  }
+  function flamePath(fx, fyb, hh, wL, wR, lean) {
+    const tx = fx + lean * hh, ty = fyb - hh;
+    ctx.beginPath(); ctx.moveTo(tx, ty);
+    ctx.bezierCurveTo(fx + wR * .2 + lean * hh * .5, fyb - hh * .62, fx + wR * 1.15, fyb - hh * .05, fx, fyb);
+    ctx.bezierCurveTo(fx - wL * 1.15, fyb - hh * .05, fx - wL * .2 + lean * hh * .5, fyb - hh * .62, tx, ty);
+    ctx.closePath();
+  }
+
+  // ---------- drips (deterministic from time so ?t is reproducible) ----------
+  const BIN = 2400;
+  function yTopAt(tau) { return base - H * (1 - tau / PERIOD); }
+  function drawDrips(tau, yt) {
+    const nBins = Math.ceil(PERIOD / BIN), sc = H / 540;
+    for (let e = 0; e < nBins; e++) {
+      if (rnd(e, 1) > .62) continue;
+      const ts = (e + rnd(e, 2) * .8) * BIN, age = tau - ts;
+      if (age <= 0) continue;
+      const y0 = yTopAt(ts);
+      const maxLen = Math.min((38 + rnd(e, 4) * 85) * sc, base - y0 - 10 * sc);
+      if (maxLen < 8) continue;
+      const len = maxLen * (1 - Math.exp(-age / 700));
+      if (y0 + len < yt) continue;
+      const x = cx + (rnd(e, 3) * 2 - 1) * rx * .78;
+      const wd = (3 + rnd(e, 5) * 2.4) * Math.max(.6, sc), br = wd * .85;
+      const yA = y0 - 6, yB = y0 + len;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(140,92,56,.42)'; ctx.lineWidth = wd + 3;
+      ctx.beginPath(); ctx.moveTo(x, yA); ctx.lineTo(x, yB); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, yB, br + 1.5, 0, 6.3); ctx.fillStyle = 'rgba(140,92,56,.42)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(244,228,198,.9)'; ctx.lineWidth = wd;
+      ctx.beginPath(); ctx.moveTo(x, yA); ctx.lineTo(x, yB); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, yB, br, 0, 6.3); ctx.fillStyle = 'rgba(246,231,202,.95)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,252,240,.55)'; ctx.lineWidth = Math.max(.8, wd * .22);
+      ctx.beginPath(); ctx.moveTo(x - wd * .22, yA); ctx.lineTo(x - wd * .22, yB); ctx.stroke();
+    }
+  }
+
+  function bodyPath(yt) {
+    ctx.beginPath();
+    ctx.moveTo(cx - rx, yt);
+    ctx.lineTo(cx - rx, base);
+    ctx.ellipse(cx, base, rx, ry, 0, Math.PI, 0, true);
+    ctx.lineTo(cx + rx, yt);
+    ctx.ellipse(cx, yt, rx, ry, 0, 0, Math.PI, true);
+    ctx.closePath();
+  }
+
+  // ---------- one candle ----------
+  function drawLight(c, fl, fcx, fcy) {
+    const I = fl.I;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = c.alpha;
+    const R = Math.max(w, h) * .62;
+    let g = ctx.createRadialGradient(fcx, fcy, 0, fcx, fcy, R);
+    glowGrad(g, 255, 135, 55, .34 * I);
+    ctx.fillStyle = g; ctx.fillRect(fcx - R, fcy - R, R * 2, R * 2);
+    // warm pool on the table around the dish
+    const RT = W * 4.2;
+    ctx.translate(cx, base + ry); ctx.scale(1, .26);
+    g = ctx.createRadialGradient(0, 0, 0, 0, 0, RT);
+    glowGrad(g, 255, 135, 55, .36 * I);
+    ctx.fillStyle = g; ctx.fillRect(-RT, -RT, RT * 2, RT * 2);
+    ctx.restore();
+  }
+
+  function drawBody(c, fl, yt, fcx, fcy) {
+    const I = fl.I;
+    ctx.save();
+    ctx.globalAlpha = c.alpha;
+    const bodyH = base - yt;
+    if (bodyH > .5) {
+      bodyPath(yt); ctx.save(); ctx.clip();
+      // cylinder shading
+      let g = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
+      g.addColorStop(0, 'rgb(104,66,40)'); g.addColorStop(.16, 'rgb(206,166,118)'); g.addColorStop(.45, 'rgb(248,224,178)');
+      g.addColorStop(.62, 'rgb(242,214,166)'); g.addColorStop(.86, 'rgb(182,138,96)'); g.addColorStop(1, 'rgb(88,54,34)');
+      ctx.fillStyle = g; ctx.fillRect(cx - rx, yt - ry, rx * 2, bodyH + ry * 3);
+      // soft highlight streak
+      g = ctx.createLinearGradient(cx - rx * .42, 0, cx - rx * .18, 0);
+      g.addColorStop(0, 'rgba(255,248,230,0)'); g.addColorStop(.5, 'rgba(255,248,230,.10)'); g.addColorStop(1, 'rgba(255,248,230,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - rx, yt, rx * 2, bodyH + ry * 2);
+      drawDrips(c.tau, yt);
+      // light falloff with distance from the flame
+      g = ctx.createLinearGradient(0, yt, 0, yt + H * .95);
+      g.addColorStop(0, 'rgba(40,16,5,0)'); g.addColorStop(.25, 'rgba(40,16,5,.22)'); g.addColorStop(1, 'rgba(30,12,4,.72)');
+      ctx.fillStyle = g; ctx.fillRect(cx - rx, yt, rx * 2, bodyH + ry * 2);
+      // wax glows from within near the flame
+      ctx.globalCompositeOperation = 'lighter';
+      const R = W * 1.15;
+      g = ctx.createRadialGradient(cx, yt + ry, 0, cx, yt + ry, R);
+      glowGrad(g, 255, 130, 45, .5 * I);
+      ctx.fillStyle = g; ctx.fillRect(cx - rx, yt - ry, rx * 2, R * 1.4);
+      ctx.restore();
+    }
+    // melt pool: bright rim + liquid lens
+    const wob = a => 1 + .018 * Math.sin(a * 3 + 1) + .012 * Math.sin(a * 5 + 2);
+    ctx.beginPath();
+    for (let i = 0; i <= 48; i++) {
+      const a = i / 48 * Math.PI * 2, k = wob(a);
+      const x = cx + Math.cos(a) * rx * k, y = yt + Math.sin(a) * ry * k;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+    let g = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
+    g.addColorStop(0, 'rgb(170,140,106)'); g.addColorStop(.3, 'rgb(250,234,204)'); g.addColorStop(.7, 'rgb(250,232,200)'); g.addColorStop(1, 'rgb(160,128,96)');
+    ctx.fillStyle = g; ctx.fill();
+    // rounded front lip
+    ctx.beginPath(); ctx.ellipse(cx, yt, rx * .985, ry * .985, 0, .12, Math.PI - .12);
+    ctx.strokeStyle = 'rgba(255,244,222,.55)'; ctx.lineWidth = Math.max(1.2, W * .018); ctx.stroke();
+    // pool
+    const pcy = yt + ry * .10, prx = rx * .80, pry = ry * .74;
+    g = ctx.createRadialGradient(cx, pcy + pry * .1, 0, cx, pcy, prx);
+    g.addColorStop(0, `rgba(255,208,125,${.96})`); g.addColorStop(.55, 'rgba(255,184,96,.92)'); g.addColorStop(1, 'rgba(226,150,70,.9)');
+    ctx.beginPath(); ctx.ellipse(cx, pcy, prx, pry, 0, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    // depth: darker toward the back wall of the pool
+    g = ctx.createLinearGradient(0, pcy - pry, 0, pcy + pry);
+    g.addColorStop(0, 'rgba(120,60,20,.38)'); g.addColorStop(.5, 'rgba(120,60,20,0)'); g.addColorStop(1, 'rgba(255,230,170,.10)');
+    ctx.fillStyle = g; ctx.fill();
+    // meniscus
+    ctx.beginPath(); ctx.ellipse(cx, pcy, prx, pry, 0, Math.PI + .1, Math.PI * 2 - .1);
+    ctx.strokeStyle = 'rgba(110,60,25,.35)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, pcy, prx, pry, 0, .15, Math.PI - .15);
+    ctx.strokeStyle = 'rgba(255,240,205,.5)'; ctx.lineWidth = 1.4; ctx.stroke();
+    // reflection of the flame in the liquid
+    ctx.globalCompositeOperation = 'lighter';
+    g = ctx.createRadialGradient(cx, pcy + pry * .15, 0, cx, pcy + pry * .15, prx * .75);
+    glowGrad(g, 255, 215, 150, .4 * I);
+    ctx.save(); ctx.beginPath(); ctx.ellipse(cx, pcy, prx, pry, 0, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = g; ctx.fillRect(cx - prx, pcy - pry, prx * 2, pry * 2);
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(cx + fl.lean * Hf * .3, pcy + pry * .35, W * .012 + 1, pry * .45, 0, 0, 6.3);
+    ctx.fillStyle = `rgba(255,245,215,${.5 * I})`; ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFlame(c, fl, yt, fcx, fcy) {
+    const I = fl.I;
+    const wy = yt + ry * .1;
+    const tipY = wy - wickH;
+    const fyb = wy - wickH * .72;
+    const fx = cx;
+    const hh = Hf * fl.h, ww = Hf * .27;
+    ctx.save();
+    ctx.globalAlpha = c.alpha;
+    ctx.globalCompositeOperation = 'lighter';
+    // bloom
+    let R = Hf * 2.6;
+    let g = ctx.createRadialGradient(fcx, fcy, 0, fcx, fcy, R);
+    glowGrad(g, 255, 160, 80, .36 * I);
+    ctx.fillStyle = g; ctx.fillRect(fcx - R, fcy - R, R * 2, R * 2);
+    R = Hf * .95;
+    g = ctx.createRadialGradient(fcx, fcy, 0, fcx, fcy, R);
+    glowGrad(g, 255, 215, 150, .55 * I);
+    ctx.fillStyle = g; ctx.fillRect(fcx - R, fcy - R, R * 2, R * 2);
+    // outer flame
+    ctx.globalCompositeOperation = 'lighter';
+    const ty = fyb - hh;
+    flamePath(fx, fyb, hh, ww * fl.wl, ww * fl.wr, fl.lean);
+    g = ctx.createLinearGradient(0, ty, 0, fyb);
+    g.addColorStop(0, 'rgba(255,110,25,0)'); g.addColorStop(.25, 'rgba(255,120,30,.4)'); g.addColorStop(.7, 'rgba(255,150,50,.6)'); g.addColorStop(1, 'rgba(255,180,90,.35)');
+    ctx.fillStyle = g; ctx.fill();
+    // mid flame
+    ctx.globalCompositeOperation = 'lighter';
+    flamePath(fx, fyb - hh * .02, hh * .78, ww * .72 * fl.wl, ww * .72 * fl.wr, fl.lean * .8);
+    g = ctx.createLinearGradient(0, ty, 0, fyb);
+    g.addColorStop(0, 'rgba(255,200,90,0)'); g.addColorStop(.4, 'rgba(255,205,100,.55)'); g.addColorStop(1, 'rgba(255,225,150,.65)');
+    ctx.fillStyle = g; ctx.fill();
+    // hot core
+    flamePath(fx, fyb - hh * .03, hh * .46, ww * .40, ww * .40, fl.lean * .4);
+    g = ctx.createLinearGradient(0, fyb - hh * .5, 0, fyb);
+    g.addColorStop(0, 'rgba(255,240,200,0)'); g.addColorStop(.5, 'rgba(255,245,215,.55)'); g.addColorStop(1, 'rgba(255,250,230,.75)');
+    ctx.fillStyle = g; ctx.fill();
+    // blue base
+    R = hh * .16;
+    g = ctx.createRadialGradient(fx, fyb - hh * .04, 0, fx, fyb - hh * .04, R);
+    g.addColorStop(0, 'rgba(110,150,255,.40)'); g.addColorStop(1, 'rgba(90,120,255,0)');
+    ctx.save(); ctx.translate(fx, fyb - hh * .04); ctx.scale(.8, 1.1); ctx.translate(-fx, -(fyb - hh * .04));
+    ctx.fillStyle = g; ctx.fillRect(fx - R, fyb - hh * .04 - R, R * 2, R * 2); ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    // wick
+    ctx.strokeStyle = 'rgba(40,24,16,.85)'; ctx.lineWidth = Math.max(1.4, W * .018); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx, wy + 1); ctx.quadraticCurveTo(cx + 0.5, wy - wickH * .6, cx + wickH * .12, tipY); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,140,50,.9)'; ctx.beginPath(); ctx.arc(cx + wickH * .12, tipY, Math.max(.9, W * .012), 0, 6.3); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMotes(t, fcx, fcy) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const span = H * .9;
+    for (const m of motes) {
+      const y = fcy + span * .6 - ((m.y * span * 1.4 + t * m.v) % (span * 1.4));
+      const x = cx + m.x + Math.sin(t * .15 + m.p) * 14;
+      const dx = x - fcx, dy = y - fcy, d = Math.hypot(dx, dy);
+      const a = Math.max(0, 1 - d / (W * 2.6)) * .35 * (.6 + .4 * Math.sin(t * .7 + m.p));
+      if (a < .01) continue;
+      ctx.fillStyle = `rgba(255,205,150,${a})`; ctx.beginPath(); ctx.arc(x, y, m.s, 0, 6.3); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // hour ruler on the left: tick k is where the wax top stands at k hours after 12 / 6 oclock reset
+  function drawRuler(cs, t) {
+    const x2 = cx - rx - Math.max(18, W * .22);
+    const fs = Math.max(11, Math.min(14, W * .125));
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = 'rgba(239,185,152,.22)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x2, base - H); ctx.lineTo(x2, base); ctx.stroke();
+    ctx.font = `300 ${fs}px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (let k = 0; k < 12; k++) {
+      const y = base - H * (1 - k / 12);
+      let a = 0;
+      for (const c of cs) a += c.alpha * ((k / 12 < c.tau / PERIOD - 1e-6) ? .26 : .8);
+      const major = k % 6 === 0, med = k % 3 === 0;
+      const len = major ? 16 : med ? 12 : 8;
+      ctx.strokeStyle = `rgba(244,200,165,${a})`; ctx.lineWidth = major ? 1.6 : 1.1;
+      ctx.beginPath(); ctx.moveTo(x2 - len, y); ctx.lineTo(x2, y); ctx.stroke();
+      if (med) {
+        ctx.fillStyle = `rgba(244,215,190,${a * (major ? 1.05 : .8)})`;
+        ctx.fillText(String(k === 0 ? 12 : k), x2 - len - 7, y + .5);
+      }
+    }
+    // level marker + faint sight line to the wax top
+    for (const c of cs) {
+      const y = yTopAt(c.tau);
+      ctx.globalAlpha = c.alpha;
+      const g = ctx.createLinearGradient(x2, 0, cx - rx, 0);
+      g.addColorStop(0, 'rgba(239,185,152,.40)'); g.addColorStop(1, 'rgba(239,185,152,.04)');
+      ctx.strokeStyle = g; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x2 + 5, y); ctx.lineTo(cx - rx - 6, y); ctx.stroke();
+      ctx.fillStyle = 'rgba(239,185,152,.9)';
+      ctx.beginPath(); ctx.moveTo(x2 + 2, y); ctx.lineTo(x2 + 8, y - 3.2); ctx.lineTo(x2 + 8, y + 3.2); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---------- frame ----------
+  function frame() {
+    const d = clockDate();
+    const sod = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000;
+    updateReadout(d);
+    const t = still ? 12.3 : performance.now() / 1000;
+    const fl = flicker(t);
+    const cs = candlesFor(sod);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(bgCanvas, 0, 0, w, h);
+
+    const geo = cs.map(c => {
+      const yt = yTopAt(c.tau);
+      const wy = yt + ry * .1, fyb = wy - wickH * .72;
+      const fcx = cx + fl.lean * Hf * .5, fcy = fyb - Hf * fl.h * .38;
+      return { c, yt, fcx, fcy };
+    });
+    for (const o of geo) drawLight(o.c, fl, o.fcx, o.fcy);
+    for (const o of geo) { drawBody(o.c, fl, o.yt, o.fcx, o.fcy); drawFlame(o.c, fl, o.yt, o.fcx, o.fcy); }
+    const dom = geo.reduce((a, b) => (b.c.alpha > a.c.alpha ? b : a));
+    drawMotes(t, dom.fcx, dom.fcy);
+    drawRuler(cs, t);
+  }
+
+  let last = 0;
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    if (ts - last < 1000 / 30 - 3) return;
+    last = ts;
+    frame();
+  }
+
+  resize();
+  frame();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
