@@ -21,7 +21,7 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
 .date { font-size: clamp(12px, 1.2vw, 16px); letter-spacing:.16em; text-transform:uppercase; color: var(--muted); opacity:.95; margin-bottom:min(1.4vh,12px); }
 .time { display:inline-flex; align-items:flex-end; position:relative; font-size: clamp(34px, 4.8vw, 70px); font-weight:260; letter-spacing:.06em; color: color-mix(in oklab, var(--fg) 95%, white 5%); text-shadow:0 0 16px color-mix(in oklab, var(--glow) 72%, transparent); line-height:1; }
 .ampm { margin-left:.5em; margin-bottom:.12em; font-size:.3em; letter-spacing:.18em; color: var(--muted); }
-.left { margin-top:min(1.8vh,14px); font-size: clamp(10px, .9vw, 12px); letter-spacing:.3em; text-transform:uppercase; color: color-mix(in oklab, var(--ice) 70%, var(--muted)); opacity:.8; }
+.left { margin-top:min(1.8vh,14px); font-size: clamp(10px, .9vw, 12px); letter-spacing:.3em; text-transform:uppercase; color: color-mix(in oklab, var(--ice) 55%, var(--muted)); opacity:.62; }
 .label { position:absolute; bottom:min(3.2vh,24px); left:50%; transform:translateX(-50%); font-size:11px; letter-spacing:.28em; text-transform:uppercase; color: color-mix(in oklab, var(--muted) 90%, white 5%); opacity:.62; white-space:nowrap; }
 </style>
 </head>
@@ -80,91 +80,25 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, rx, 0, TAU); c.fill(); c.restore();
   }
 
-  // ---------- static background: wall, slate table, glass plate ----------
+  // ---------- static background: faint glows, matte surface, soft plate ----------
+  // (the wall gradient itself comes from the CSS on #scene)
   function buildStatic() {
     const c = bctx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
-    // wall
-    let g = c.createRadialGradient(w * .5, h * .35, 0, w * .5, h * .35, Math.max(w, h) * .75);
-    g.addColorStop(0, '#2a3641'); g.addColorStop(.5, '#17202a'); g.addColorStop(1, '#06090c');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-    softEllipse(c, w * .06, -h * .05, w * .75, w * .62, [[0, 'rgba(150,196,236,.15)'], [1, 'rgba(150,196,236,0)']]);
-    softEllipse(c, w * .93, h * .30, w * .55, w * .45, [[0, 'rgba(255,190,130,.17)'], [1, 'rgba(255,190,130,0)']]);
-    // out-of-focus lamp orb at right
-    softEllipse(c, w * .91, h * .27, U * .13, U * .13, [[0, 'rgba(255,226,186,.50)'], [.35, 'rgba(255,205,150,.20)'], [1, 'rgba(255,190,130,0)']]);
+    // very faint cool glow behind the cube, and an almost invisible warm one at right
+    softEllipse(c, CX, h * .46, w * .42, h * .44, [[0, 'rgba(150,190,225,.045)'], [1, 'rgba(150,190,225,0)']]);
+    softEllipse(c, w * .88, h * .28, U * .55, U * .45, [[0, 'rgba(239,185,152,.035)'], [1, 'rgba(239,185,152,0)']]);
 
-    // table
+    // surface: matte, low-contrast, no horizon line
     const y0 = h * .50;
-    g = c.createLinearGradient(0, y0, 0, h);
-    g.addColorStop(0, '#36414c'); g.addColorStop(.35, '#2a343e'); g.addColorStop(1, '#161c23');
-    c.fillStyle = g; c.fillRect(0, y0, w, h - y0);
-    // slate grain
-    const rnd = mulberry(1234);
-    const n = Math.floor(w * h / 120);
-    for (let i = 0; i < n; i++) {
-      const x = rnd() * w, y = y0 + rnd() * (h - y0), r = rnd() * 1.1 + .25;
-      c.fillStyle = rnd() < .5 ? `rgba(255,255,255,${.012 + rnd() * .03})` : `rgba(0,0,0,${.04 + rnd() * .08})`;
-      c.fillRect(x, y, r * (1 + rnd() * 2), r);
-    }
-    // soft sheen veins
-    c.lineCap = 'round';
-    for (let i = 0; i < 16; i++) {
-      const y = y0 + rnd() * (h - y0), x = rnd() * w, len = (.15 + rnd() * .35) * w, wob = 6 + rnd() * 24;
-      c.strokeStyle = `rgba(190,215,235,${.012 + rnd() * .022})`; c.lineWidth = .6 + rnd() * 2.2;
-      c.beginPath(); c.moveTo(x, y); c.bezierCurveTo(x + len * .3, y - wob, x + len * .6, y + wob, x + len, y + wob * .3); c.stroke();
-    }
-    // lamp warmth + cool key on the table
-    softEllipse(c, w * .86, h * .66, w * .46, w * .25, [[0, 'rgba(255,198,142,.14)'], [1, 'rgba(255,198,142,0)']]);
-    softEllipse(c, w * .20, h * .56, w * .45, w * .22, [[0, 'rgba(160,205,240,.10)'], [1, 'rgba(160,205,240,0)']]);
-    softEllipse(c, CX, CY, PRX * 1.5, PRX * 1.5 * SIN_P, [[0, 'rgba(210,225,240,.06)'], [1, 'rgba(210,225,240,0)']]);
-    // back edge of table
-    g = c.createLinearGradient(0, y0 - 2, 0, y0 + 18);
-    g.addColorStop(0, 'rgba(210,228,245,.0)'); g.addColorStop(.12, 'rgba(210,228,245,.16)'); g.addColorStop(1, 'rgba(210,228,245,0)');
-    c.fillStyle = g; c.fillRect(0, y0 - 2, w, 20);
-    g = c.createLinearGradient(0, y0 - 40, 0, y0);
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.22)');
-    c.fillStyle = g; c.fillRect(0, y0 - 40, w, 40);
+    let g = c.createLinearGradient(0, y0 - h * .08, 0, h);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.3, 'rgba(176,196,214,.022)'); g.addColorStop(1, 'rgba(0,0,0,.12)');
+    c.fillStyle = g; c.fillRect(0, y0 - h * .08, w, h - y0 + h * .08);
 
-    // plate contact shadow on the table
-    softEllipse(c, CX + PRX * .10, CY + PT + PRY * .12, PRX * 1.12, PRY * 1.20, [[0, 'rgba(0,0,0,.55)'], [.7, 'rgba(0,0,0,.30)'], [1, 'rgba(0,0,0,0)']]);
-    softEllipse(c, CX - PRX * .14, CY + PT + PRY * .10, PRX * 1.0, PRY * 1.05, [[0, 'rgba(0,0,0,.32)'], [1, 'rgba(0,0,0,0)']]);
-    // warm light through the glass edge onto the table (left side caustic)
-    softEllipse(c, CX - PRX * 1.03, CY + PRY * .35, PRX * .28, PRY * .5, [[0, 'rgba(255,205,150,.17)'], [1, 'rgba(255,205,150,0)']]);
+    // soft contact shadow under the plate
+    softEllipse(c, CX + PRX * .04, CY + PT + PRY * .10, PRX * 1.18, PRY * 1.26, [[0, 'rgba(0,0,0,.30)'], [.6, 'rgba(0,0,0,.14)'], [1, 'rgba(0,0,0,0)']]);
 
-    // glass plate side (thickness)
-    c.beginPath();
-    c.ellipse(CX, CY + PT, PRX, PRY, 0, 0, PI);
-    c.lineTo(CX - PRX, CY);
-    c.ellipse(CX, CY, PRX, PRY, 0, PI, 0, true);
-    c.closePath();
-    g = c.createLinearGradient(CX - PRX, 0, CX + PRX, 0);
-    g.addColorStop(0, 'rgba(190,225,245,.55)'); g.addColorStop(.35, 'rgba(120,165,190,.30)'); g.addColorStop(.7, 'rgba(120,160,180,.28)'); g.addColorStop(1, 'rgba(255,205,160,.50)');
-    c.fillStyle = g; c.fill();
-    // lower rim glint
-    c.beginPath(); c.ellipse(CX, CY + PT, PRX, PRY, 0, .08 * PI, .92 * PI);
-    g = c.createLinearGradient(CX - PRX, 0, CX + PRX, 0);
-    g.addColorStop(0, 'rgba(225,245,255,.55)'); g.addColorStop(.5, 'rgba(180,215,235,.22)'); g.addColorStop(1, 'rgba(255,215,175,.55)');
-    c.strokeStyle = g; c.lineWidth = 1.4; c.stroke();
-
-    // plate top (glass: slate shows through, slightly lighter)
-    c.beginPath(); c.ellipse(CX, CY, PRX, PRY, 0, 0, TAU);
-    g = c.createLinearGradient(CX - PRX, CY - PRY, CX + PRX, CY + PRY);
-    g.addColorStop(0, 'rgba(200,228,248,.20)'); g.addColorStop(.5, 'rgba(150,185,210,.09)'); g.addColorStop(1, 'rgba(255,214,175,.15)');
-    c.fillStyle = g; c.fill();
-    // inner well
-    c.beginPath(); c.ellipse(CX, CY + PRY * .02, PRX * .86, PRY * .86, 0, 0, TAU);
-    g = c.createLinearGradient(CX, CY - PRY, CX, CY + PRY);
-    g.addColorStop(0, 'rgba(8,16,24,.20)'); g.addColorStop(1, 'rgba(210,230,245,.07)');
-    c.fillStyle = g; c.fill();
-    c.strokeStyle = 'rgba(225,242,255,.20)'; c.lineWidth = 1; c.stroke();
-    // rim highlight
-    c.beginPath(); c.ellipse(CX, CY, PRX, PRY, 0, 0, TAU);
-    g = c.createLinearGradient(CX - PRX, CY - PRY, CX + PRX, CY + PRY * .6);
-    g.addColorStop(0, 'rgba(245,252,255,.85)'); g.addColorStop(.45, 'rgba(190,220,240,.28)'); g.addColorStop(.8, 'rgba(255,214,170,.55)'); g.addColorStop(1, 'rgba(255,224,190,.75)');
-    c.strokeStyle = g; c.lineWidth = 1.7; c.stroke();
-    c.beginPath(); c.ellipse(CX, CY, PRX * .985, PRY * .985, 0, PI * 1.05, PI * 1.5);
-    c.strokeStyle = 'rgba(255,255,255,.30)'; c.lineWidth = 4; c.stroke();
-    c.beginPath(); c.ellipse(CX, CY, PRX * .985, PRY * .985, 0, -.38, .25);
-    c.strokeStyle = 'rgba(255,215,170,.28)'; c.lineWidth = 3.5; c.stroke();
+    // plate: a faint, soft-edged ellipse, no rim
+    softEllipse(c, CX, CY, PRX * 1.04, PRY * 1.04, [[0, 'rgba(200,218,232,.040)'], [.72, 'rgba(200,218,232,.045)'], [.92, 'rgba(200,218,232,.020)'], [1, 'rgba(200,218,232,0)']]);
   }
 
   // ---------- geometry of one ice block ----------
@@ -243,68 +177,36 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     const rem = g.rem;
     const ca = smooth(rem / .003); // the last sliver of ice thins out instead of popping
 
-    // soft shadows on the plate (key light top-left -> shadow falls lower-right)
+    // soft shadow on the plate (key light top-left -> shadow falls lower-right)
     c.save();
-    c.beginPath(); c.ellipse(CX, CY, PRX * .98, PRY * .98, 0, 0, TAU); c.clip();
     c.globalAlpha = ca;
     const fw = g.hw * 1.5;
-    softEllipse(c, CX + fw * .55, CY + fw * SIN_P * .35, fw * 1.55, fw * 1.55 * SIN_P, [[0, 'rgba(2,6,10,.60)'], [.55, 'rgba(2,6,10,.30)'], [1, 'rgba(2,6,10,0)']]);
-    softEllipse(c, CX - fw * .30, CY + fw * SIN_P * .1, fw * 1.15, fw * 1.15 * SIN_P, [[0, 'rgba(2,6,10,.30)'], [1, 'rgba(2,6,10,0)']]);
-    // warm lamp light refracts through the cube: caustic patch to the left
-    const cs = clamp(sc * (.55 + .45 * Math.min(1, rem * 2)), 0, 1);
-    softEllipse(c, CX - fw * 1.6, CY + fw * SIN_P * .35, fw * 1.1 * cs + 6, fw * .95 * SIN_P * cs + 3, [[0, `rgba(255,208,152,${.34 * cs + .04})`], [.6, `rgba(255,196,140,${.14 * cs})`], [1, 'rgba(255,196,140,0)']]);
+    softEllipse(c, CX + fw * .50, CY + fw * SIN_P * .30, fw * 1.45, fw * 1.45 * SIN_P, [[0, 'rgba(2,6,10,.30)'], [.55, 'rgba(2,6,10,.14)'], [1, 'rgba(2,6,10,0)']]);
     c.restore();
 
-    // meltwater puddle
+    // meltwater puddle: flat, matte, soft-edged
     if (g.puddleOn) {
       const R = g.puddleR;
       const fadeIn = smooth(R / 14);
+      const pcx = CX + PRX * .015, pcy = CY + PRY * .02;
       c.save(); c.globalAlpha = fadeIn;
-      puddlePath(c, g);
-      const px = CX + R * .2, py = CY - R * SIN_P * .25;
-      let gr = c.createRadialGradient(px, py, 0, CX, CY, R * 1.05);
-      gr.addColorStop(0, 'rgba(205,230,248,.30)'); gr.addColorStop(.7, 'rgba(165,205,232,.20)'); gr.addColorStop(1, 'rgba(190,225,245,.30)');
-      c.fillStyle = gr; c.fill();
-      // reflection of the cube in the puddle
-      c.save(); puddlePath(c, g); c.clip();
-      c.globalAlpha = fadeIn * .30 * ca;
-      c.translate(0, CY * 2 + 2); c.scale(1, -1);
-      if (ca > .002) drawCubeBody(c, g, true, t);
-      c.restore();
-      // surface sheen: cool top-left, warm right
-      c.save(); puddlePath(c, g); c.clip();
-      gr = c.createLinearGradient(CX - R, CY - R * SIN_P, CX + R, CY + R * SIN_P);
-      gr.addColorStop(0, 'rgba(215,238,255,.22)'); gr.addColorStop(.45, 'rgba(215,238,255,0)'); gr.addColorStop(.75, 'rgba(255,205,155,.0)'); gr.addColorStop(1, 'rgba(255,205,155,.30)');
-      c.fillStyle = gr; c.fillRect(CX - R * 1.2, CY - R, R * 2.4, R * 2);
-      // lamp streak (long glossy reflection on right)
-      c.lineCap = 'round';
-      c.strokeStyle = 'rgba(255,224,185,.55)'; c.lineWidth = Math.max(1.5, R * .012 + 1.2);
-      c.beginPath(); c.ellipse(CX + R * .03, CY + R * .02 * SIN_P, R * .86, R * .86 * SIN_P, 0, -.52, .22); c.stroke();
-      c.strokeStyle = 'rgba(255,240,215,.25)'; c.lineWidth = Math.max(3, R * .03);
-      c.beginPath(); c.ellipse(CX + R * .03, CY + R * .02 * SIN_P, R * .80, R * .80 * SIN_P, 0, -.45, .12); c.stroke();
-      // cool window reflection upper left
-      c.strokeStyle = 'rgba(235,248,255,.42)'; c.lineWidth = Math.max(1.5, R * .01 + 1);
-      c.beginPath(); c.ellipse(CX - R * .02, CY, R * .84, R * .84 * SIN_P, 0, PI * 1.08, PI * 1.42); c.stroke();
-      c.restore();
-      // meniscus rim: thin bright lower edge, dim upper edge
-      puddlePath(c, g);
-      const rg = c.createLinearGradient(0, CY - R * SIN_P, 0, CY + R * SIN_P);
-      rg.addColorStop(0, 'rgba(210,235,250,.18)'); rg.addColorStop(1, 'rgba(235,248,255,.60)');
-      c.strokeStyle = rg; c.lineWidth = 1.5; c.stroke();
+      softEllipse(c, pcx, pcy, R * 1.10, R * 1.10 * SIN_P, [[0, 'rgba(176,200,222,.115)'], [.62, 'rgba(176,200,222,.100)'], [.86, 'rgba(176,200,222,.045)'], [1, 'rgba(176,200,222,0)']]);
+      // a very faint, soft sheen band
+      softEllipse(c, pcx - R * .12, pcy - R * SIN_P * .20, R * .72, R * .72 * SIN_P * .42, [[0, 'rgba(226,238,248,.060)'], [1, 'rgba(226,238,248,0)']]);
       c.restore();
     }
 
-    // ripples (clipped to puddle)
+    // ripples (clipped to puddle, barely visible)
     if (g.puddleOn && st.ripples.length) {
       c.save(); puddlePath(c, g); c.clip();
       for (const r of st.ripples) {
         const a = (t - r.t0) / 3.0;
-        for (let k = 0; k < 3; k++) {
-          const ak = a - k * .11; if (ak <= 0 || ak >= 1) continue;
+        for (let k = 0; k < 2; k++) {
+          const ak = a - k * .14; if (ak <= 0 || ak >= 1) continue;
           const e = 1 - Math.pow(1 - ak, 2.2);
           const R = r.maxR * e * (1 - k * .22);
-          const al = .55 * Math.pow(1 - ak, 1.6) * (1 - k * .3);
-          c.strokeStyle = `rgba(235,248,255,${al})`; c.lineWidth = 1.3 - k * .25;
+          const al = .10 * Math.pow(1 - ak, 1.8) * (1 - k * .4);
+          c.strokeStyle = `rgba(214,230,244,${al})`; c.lineWidth = 1.6;
           c.beginPath(); c.ellipse(r.x, r.y, R, R * SIN_P, 0, 0, TAU); c.stroke();
         }
       }
@@ -330,19 +232,16 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
   }
   function drawDrop(c, x, y, r, stretch, al, cling) {
     c.save(); c.translate(x, y);
-    // teardrop: round bottom, pointed top
+    // small soft teardrop: round bottom, pointed top, no highlight
     c.beginPath();
     c.moveTo(0, -r * stretch * 1.35);
     c.bezierCurveTo(r * .35, -r * stretch * .45, r, -r * .1, r, r * .35);
     c.arc(0, r * .35, r, 0, PI);
     c.bezierCurveTo(-r, -r * .1, -r * .35, -r * stretch * .45, 0, -r * stretch * 1.35);
     c.closePath();
-    const g = c.createLinearGradient(-r, -r, r, r * 1.2);
-    g.addColorStop(0, `rgba(235,248,255,${al * .75})`); g.addColorStop(.6, `rgba(170,208,232,${al * .55})`); g.addColorStop(1, `rgba(255,215,175,${al * .75})`);
+    const g = c.createLinearGradient(0, -r * stretch, 0, r * 1.4);
+    g.addColorStop(0, `rgba(200,220,238,${al * .12})`); g.addColorStop(1, `rgba(196,216,234,${al * .30})`);
     c.fillStyle = g; c.fill();
-    c.strokeStyle = `rgba(240,250,255,${al * .6})`; c.lineWidth = .8; c.stroke();
-    c.fillStyle = `rgba(255,255,255,${al * .95})`;
-    c.beginPath(); c.arc(-r * .35, -r * .1, Math.max(.6, r * .26), 0, TAU); c.fill();
     c.restore();
   }
   function hangPoint(g, d) {
@@ -350,127 +249,68 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     return [lerp(a[0], b[0], d.f), lerp(a[1], b[1], d.f)];
   }
 
-  // ---------- the cube itself ----------
+  // ---------- the cube itself: soft, translucent, matte ----------
   function drawCubeBody(c, g, simple, t) {
-    const rr = g.rr, gap = rr * .45;
+    const rr = g.rr;
     const sil = g.hull;
     const bb = g.bb;
     const p = g.p;
     c.save();
-    // base translucent body
-    rpoly(c, sil, rr * 1.15);
+    // soft translucent body
+    rpoly(c, sil, rr * 1.4);
     let gr = c.createLinearGradient(bb.x0, bb.y0, bb.x1, bb.y1);
-    gr.addColorStop(0, 'rgba(214,236,252,.50)'); gr.addColorStop(.55, 'rgba(160,198,226,.34)'); gr.addColorStop(1, 'rgba(120,165,198,.34)');
+    gr.addColorStop(0, 'rgba(214,230,244,.15)'); gr.addColorStop(.55, 'rgba(176,200,222,.11)'); gr.addColorStop(1, 'rgba(150,176,200,.10)');
     c.fillStyle = gr; c.fill();
 
+    c.save();
+    rpoly(c, sil, rr * 1.4); c.clip();
     const faces = [
       { pts: g.right, kind: 'right' },
       { pts: g.front, kind: 'front' },
       { pts: g.top, kind: 'top' },
     ];
     for (const f of faces) {
-      const ip = inset(f.pts, gap);
-      rpoly(c, ip, rr * .9);
+      rpoly(c, f.pts, rr * .6);
       const b = f.pts.reduce((m, q) => [Math.min(m[0], q[0]), Math.min(m[1], q[1]), Math.max(m[2], q[0]), Math.max(m[3], q[1])], [1e9, 1e9, -1e9, -1e9]);
       if (f.kind === 'top') {
+        // just a slightly lighter soft tone
         gr = c.createLinearGradient(b[0], b[1], b[2], b[3]);
-        gr.addColorStop(0, 'rgba(244,251,255,.62)'); gr.addColorStop(1, 'rgba(205,230,247,.40)');
+        gr.addColorStop(0, 'rgba(228,240,250,.08)'); gr.addColorStop(1, 'rgba(210,226,242,.05)');
       } else if (f.kind === 'front') {
         gr = c.createLinearGradient(b[0], b[1], b[2], b[3]);
-        gr.addColorStop(0, 'rgba(226,242,255,.36)'); gr.addColorStop(1, 'rgba(150,190,218,.22)');
+        gr.addColorStop(0, 'rgba(200,220,238,.05)'); gr.addColorStop(1, 'rgba(160,186,210,.03)');
       } else {
         gr = c.createLinearGradient(b[0], b[1], b[2], b[1]);
-        gr.addColorStop(0, 'rgba(150,185,210,.22)'); gr.addColorStop(.6, 'rgba(190,200,205,.22)'); gr.addColorStop(1, 'rgba(255,205,155,.46)');
+        gr.addColorStop(0, 'rgba(24,36,48,.04)'); gr.addColorStop(1, 'rgba(14,22,32,.11)');
       }
       c.fillStyle = gr; c.fill();
     }
-    if (simple) { c.restore(); return; }
+    if (simple) { c.restore(); c.restore(); return; }
 
-    // ---- internal detail, clipped to silhouette ----
-    c.save();
-    rpoly(c, sil, rr * 1.15); c.clip();
+    // a couple of very faint, soft internal shadings
     const cen = centroid(sil);
-    // frozen cloudiness
-    softEllipse(c, cen[0] - bb.w * .05, cen[1] - bb.h * .02, bb.w * .46, bb.h * .46, [[0, 'rgba(255,255,255,.26)'], [.6, 'rgba(235,247,255,.10)'], [1, 'rgba(235,247,255,0)']]);
-    // pooled darker water-line at the foot
-    gr = c.createLinearGradient(0, bb.y1 - bb.h * .30, 0, bb.y1);
-    gr.addColorStop(0, 'rgba(40,80,115,0)'); gr.addColorStop(1, 'rgba(40,80,115,.26)');
-    c.fillStyle = gr; c.fillRect(bb.x0, bb.y1 - bb.h * .30, bb.w, bb.h * .30);
-    // warm refracted lamp glow, lower right inside the ice
-    softEllipse(c, bb.x1 - bb.w * .18, bb.y1 - bb.h * .22, bb.w * .30, bb.h * .26, [[0, 'rgba(255,200,145,.40)'], [.6, 'rgba(255,200,145,.12)'], [1, 'rgba(255,200,145,0)']]);
-    // inner echo outlines (refraction of the edges)
-    c.lineWidth = 1.1; c.lineJoin = 'round';
-    for (const f of [g.front, g.right, g.top]) {
-      rpoly(c, inset(f, gap * 3.4 + 2), rr * .7);
-      c.strokeStyle = f === g.right ? 'rgba(255,225,190,.20)' : 'rgba(240,250,255,.20)'; c.stroke();
-    }
-    // fractures
-    const rnd = mulberry(g.seed * 977 + 13);
-    c.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const x = bb.x0 + bb.w * (.2 + rnd() * .6), y = bb.y0 + bb.h * (.25 + rnd() * .55);
-      const len = bb.w * (.12 + rnd() * .18), ang = rnd() * PI;
-      c.strokeStyle = `rgba(255,255,255,${.10 + rnd() * .10})`; c.lineWidth = .8;
-      c.beginPath(); c.moveTo(x, y);
-      c.quadraticCurveTo(x + Math.cos(ang) * len * .6 + rnd() * 6, y + Math.sin(ang) * len * .6, x + Math.cos(ang + .4) * len, y + Math.sin(ang + .4) * len); c.stroke();
-    }
-    // bubbles
-    for (let i = 0; i < 12; i++) {
-      const u = .16 + rnd() * .68, v = .16 + rnd() * .70, r = (.9 + rnd() * 2.2) * (.7 + .3 * g.sxz);
-      const x = bb.x0 + bb.w * u, y = bb.y0 + bb.h * v;
-      c.fillStyle = 'rgba(255,255,255,.16)'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
-      c.strokeStyle = 'rgba(255,255,255,.38)'; c.lineWidth = .7; c.stroke();
-      c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(x - r * .3, y - r * .3, Math.max(.4, r * .25), 0, TAU); c.fill();
-    }
-    // wet surface sheen on the top face (grows glossy as it melts)
-    const tc = centroid(g.top);
-    softEllipse(c, tc[0] - bb.w * .10, tc[1] - bb.h * .02, bb.w * (.16 + .06 * p), bb.h * (.05 + .02 * p), [[0, `rgba(255,255,255,${.40 + .2 * p})`], [1, 'rgba(255,255,255,0)']]);
+    softEllipse(c, cen[0] - bb.w * .08, cen[1] - bb.h * .06, bb.w * .42, bb.h * .40, [[0, 'rgba(236,244,252,.055)'], [1, 'rgba(236,244,252,0)']]);
+    gr = c.createLinearGradient(0, bb.y1 - bb.h * .34, 0, bb.y1);
+    gr.addColorStop(0, 'rgba(30,50,72,0)'); gr.addColorStop(1, 'rgba(30,50,72,.10)');
+    c.fillStyle = gr; c.fillRect(bb.x0, bb.y1 - bb.h * .34, bb.w, bb.h * .34);
     c.restore();
 
-    // ---- edges & speculars ----
+    // faint soft edges
     c.lineJoin = 'round'; c.lineCap = 'round';
-    const shimmer = .88 + .12 * Math.sin(t * .35 + g.seed);
-    for (const f of faces) {
-      const ip = inset(f.pts, gap);
-      rpoly(c, ip, rr * .9);
-      c.lineWidth = f.kind === 'top' ? 1.6 : 1.3;
-      c.strokeStyle = f.kind === 'top' ? `rgba(255,255,255,${.78 * shimmer})` : f.kind === 'front' ? 'rgba(240,250,255,.50)' : 'rgba(255,225,195,.55)';
-      c.stroke();
+    for (const f of [g.front, g.right]) {
+      rpoly(c, f, rr * .9);
+      c.lineWidth = 1; c.strokeStyle = 'rgba(214,228,242,.045)'; c.stroke();
     }
-    // outer silhouette stroke
-    rpoly(c, sil, rr * 1.15);
-    gr = c.createLinearGradient(bb.x0, bb.y0, bb.x1, bb.y1);
-    gr.addColorStop(0, `rgba(255,255,255,${.95 * shimmer})`); gr.addColorStop(.5, 'rgba(200,228,246,.40)'); gr.addColorStop(1, 'rgba(255,214,172,.80)');
-    c.strokeStyle = gr; c.lineWidth = 1.7; c.stroke();
-    // bright specular on the top-left corner
-    const tl = g.top[0], tl2 = g.top[3];
-    softEllipse(c, lerp(tl[0], tl2[0], .08) + rr * .6, tl[1] + rr * .5, 13 * (.6 + .4 * g.sxz) + 3, 8 * (.6 + .4 * g.sxz) + 2, [[0, `rgba(255,255,255,${.95 * shimmer})`], [1, 'rgba(255,255,255,0)']]);
-    // warm rim specular on the right edge
-    const rt = g.right[3], rb = g.right[2];
-    c.strokeStyle = 'rgba(255,224,190,.55)'; c.lineWidth = 2.2;
-    c.beginPath(); c.moveTo(lerp(rt[0], rb[0], .0) - 1, lerp(rt[1], rb[1], .0) + rr * 1.2); c.lineTo(lerp(g.right[0][0], g.right[1][0], 0) - 1, g.right[0][1] - rr * 1.2);
-    c.stroke();
-    // clinging droplets on the faces
-    const rn2 = mulberry(g.seed * 31 + 7), nb = Math.round(3 + 6 * p);
-    for (let i = 0; i < 9; i++) {
-      const u = .12 + rn2() * .76, v = .15 + rn2() * .6, on = i < nb;
-      if (!on) continue;
-      const fsel = rn2() < .7 ? g.front : g.right;
-      const a = fsel[0], b2 = fsel[1], c2 = fsel[2], d2 = fsel[3];
-      const x = lerp(lerp(a[0], b2[0], u), lerp(d2[0], c2[0], u), 1 - v), y = lerp(lerp(a[1], b2[1], u), lerp(d2[1], c2[1], u), 1 - v);
-      const r = (1.2 + rn2() * 1.8) * (.7 + .3 * g.sxz);
-      c.fillStyle = 'rgba(200,228,246,.22)'; c.beginPath(); c.ellipse(x, y, r, r * 1.15, 0, 0, TAU); c.fill();
-      c.strokeStyle = 'rgba(240,250,255,.50)'; c.lineWidth = .7; c.stroke();
-      c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(x - r * .3, y - r * .35, Math.max(.4, r * .28), 0, TAU); c.fill();
-    }
-    // water line where the ice meets the puddle
+    rpoly(c, g.top, rr * .6);
+    c.lineWidth = 1; c.strokeStyle = 'rgba(222,234,246,.06)'; c.stroke();
+    rpoly(c, sil, rr * 1.4);
+    c.lineWidth = 1.2; c.strokeStyle = 'rgba(210,226,242,.10)'; c.stroke();
+
+    // soft darker foot where the ice sits in the water
     if (g.puddleOn) {
       const bl = [g.left0, g.front0, g.back0];
       c.beginPath(); c.moveTo(bl[0][0], bl[0][1]); c.lineTo(bl[1][0], bl[1][1]); c.lineTo(bl[2][0], bl[2][1]);
-      c.strokeStyle = 'rgba(235,248,255,.55)'; c.lineWidth = 1.6; c.stroke();
-      c.translate(0, 2.2);
-      c.beginPath(); c.moveTo(bl[0][0], bl[0][1]); c.lineTo(bl[1][0], bl[1][1]); c.lineTo(bl[2][0], bl[2][1]);
-      c.strokeStyle = 'rgba(190,225,245,.28)'; c.lineWidth = 2.4; c.stroke();
+      c.lineWidth = 3; c.strokeStyle = 'rgba(10,18,28,.10)'; c.stroke();
     }
     c.restore();
   }
@@ -553,6 +393,7 @@ canvas.bg { position:absolute; inset:0; width:100%; height:100%; display:block; 
     updateReadout(d, s);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, w, h);
     ctx.drawImage(bgc, 0, 0, w, h);
     const layers = layersFor(s);
     const active = new Set();
