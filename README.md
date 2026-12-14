@@ -95,7 +95,7 @@ Sharper, scientific, more ephemeral: physics, cosmology and change, in the spiri
 
 **Slow Process — Home** (6)
 
-Everyday processes that run slowly enough to read as a clock: the state of the candle, the stick, the ink, the tea, the ice or the sand *is* the time of day. Each is a Canvas 2D drawing with a digital readout and no analog dial. See [Slow Process — Home](#slow-process--home-how-they-work) below.
+Everyday processes that run slowly enough to read as a clock: the state of the candle, the stick, the ink, the tea, the ice or the sand *is* the time of day. Each is a Canvas 2D drawing with a digital readout and a small analog dial in the opposite corner. See [Slow Process — Home](#slow-process--home-how-they-work) below.
 
 | ID | Clock |
 | --- | --- |
@@ -231,7 +231,7 @@ For every pixel a ray is marched through a disk, a dusty torus, two jets with kn
 
 ### Slow Process — Home: how they work
 
-Every scene in this collection is a slow, everyday process whose state is a function of local time. Nothing is stored; each frame is drawn from the clock. The digital time sits in the corner, and `?t=<unix seconds>` freezes the state for screenshots.
+Every scene in this collection is a slow, everyday process whose state is a function of local time. Nothing is stored; each frame is drawn from the clock. The digital time sits in the bottom-left corner with a small analog dial in the bottom-right, and `?t=<unix seconds>` freezes the state for screenshots.
 
 - **Candle** (`candle`): a twelve-hour pillar candle. The wax burned so far is the fraction of the 12 hours that has passed since midnight or noon, read against twelve hour ticks on the side. Wax runs down the sides as it burns, and the runnels that reach the table harden into small pools and beads around the base. Ten seconds before 12:00 and 00:00 the flame goes out, the wick glows and a wisp of smoke rises; at the mark the burnt candle is swiped off to the right, a new one slides in from the left, and it is lit a few seconds later.
 - **Incense** (`incense`): a stick that burns for one hour. Its burnt length is the minute of the hour, with the ember at the tip and smoke rising from it. A new stick appears at each :00.

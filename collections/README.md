@@ -27,7 +27,7 @@ Design language: sharper (little to no bloom), scientific, elegant and ephemeral
 
 ## Slow Process — Home
 
-Design language: warm, tactile and human-scale. Everyday objects doing something slowly, in a quiet room. Each scene is a Canvas 2D drawing whose state is a function of local time, so the process itself is the clock: the candle has burned as far as the time of day says, the ink has spread as far as the minute says. The digital time sits in the corner in the Quiet Worlds style, with no analog dial and no physics readouts. Nothing is stored between sessions, and `?t=<unix seconds>` freezes the state for screenshots. Pausing (`space`) holds only the motion (flame, smoke, drips), never the time.
+Design language: warm, tactile and human-scale. Everyday objects doing something slowly, in a quiet room. Each scene is a Canvas 2D drawing whose state is a function of local time, so the process itself is the clock: the candle has burned as far as the time of day says, the ink has spread as far as the minute says. The digital time sits in the bottom-left corner in the Quiet Worlds style, with a small analog dial in the bottom-right and no physics readouts. Nothing is stored between sessions, and `?t=<unix seconds>` freezes the state for screenshots. Pausing (`space`) holds only the motion (flame, smoke, drips), never the time.
 
 | # | ID | Scene | Status |
 | --- | --- | --- | --- |
